@@ -1,0 +1,495 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Aether</title>
+<meta name="description" content="A theme studio for Omarchy. Tune any theme's colors on a live desktop and in each app, and save straight back to colors.toml.">
+<link rel="icon" href="img/favicon.png">
+<script>
+  (function () {
+    var stored = null;
+    try { stored = localStorage.getItem("theme"); } catch (e) {}
+    var dark = stored ? stored === "dark" : matchMedia("(prefers-color-scheme: dark)").matches;
+    document.documentElement.dataset.theme = dark ? "dark" : "light";
+  })();
+</script>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=DM+Sans:opsz,wght@9..40,400;9..40,500;9..40,600&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+<style>
+  /* Heavy Cream, from its colors.toml */
+  :root {
+    color-scheme: light;
+    --c-darker: #dec185; --c-dark: #ebd39f; --c-background: #f5e2b9; --c-lighter: #fbefd2;
+    --c-bright: #2f2a23; --c-foreground: #413a30; --c-light: #574e42; --c-dark-fg: #685d50; --c-muted: #8e7f68;
+    --c-accent: #9b6d00; --c-selection: #f3c460;
+    --c-red: #ce0000; --c-orange: #c84b00; --c-yellow: #b56100; --c-green: #637d00;
+    --c-cyan: #008474; --c-blue: #33699e; --c-magenta: #b1386c; --c-brown: #964e26;
+
+    --bg: var(--c-lighter);
+    --surface: var(--c-background);
+    --text: var(--c-bright);
+    --text-2: var(--c-foreground);
+    --text-3: var(--c-dark-fg);
+    --accent: var(--c-accent);
+    --line: color-mix(in oklab, var(--c-bright) 13%, transparent);
+    --btn: var(--c-bright);
+    --btn-text: var(--c-lighter);
+    --shadow: 0 1px 2px rgb(65 58 48 / .08), 0 12px 32px -12px rgb(65 58 48 / .28);
+
+    --sans: "DM Sans", system-ui, sans-serif;
+    --mono: "JetBrains Mono", ui-monospace, monospace;
+    --r-s: 8px; --r-m: 12px; --r-l: 18px;
+    --gutter: 24px;
+    --wide: 1200px;
+  }
+
+  /* Infrared Snooze, from its colors.toml */
+  :root[data-theme="dark"] {
+    color-scheme: dark;
+    --c-darker: #090505; --c-dark: #0f0808; --c-background: #150b0b; --c-lighter: #211312;
+    --c-bright: #d8b8a2; --c-foreground: #c2a08e; --c-light: #b69684; --c-dark-fg: #896d65; --c-muted: #785c56;
+    --c-accent: #cc432e; --c-selection: #3d1f1c;
+    --c-red: #c2445f; --c-orange: #d27a3a; --c-yellow: #c99a4a; --c-green: #993223;
+    --c-cyan: #b8603e; --c-blue: #c4865f; --c-magenta: #ad6670; --c-brown: #6b3f30;
+
+    --bg: var(--c-background);
+    --surface: var(--c-lighter);
+    --text-3: #a5887b;
+    --accent: #e0603f;
+    --line: color-mix(in oklab, var(--c-bright) 12%, transparent);
+    --btn-text: var(--c-background);
+    --shadow: 0 1px 2px rgb(0 0 0 / .3), 0 16px 40px -16px rgb(0 0 0 / .6);
+  }
+
+  *, *::before, *::after { box-sizing: border-box; }
+  html { -webkit-text-size-adjust: 100%; }
+  body {
+    margin: 0;
+    background: var(--bg);
+    color: var(--text-2);
+    font: 400 17px/1.55 var(--sans);
+    -webkit-font-smoothing: antialiased;
+    overflow-x: hidden;
+  }
+  img { display: block; max-width: 100%; height: auto; }
+  a { color: inherit; }
+  h1, h2, h3 { color: var(--text); margin: 0; font-weight: 600; letter-spacing: -0.015em; text-wrap: balance; }
+  p { margin: 0; text-wrap: pretty; }
+  code { font-family: var(--mono); font-size: .88em; }
+  :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+  .wrap { width: min(var(--wide), 100% - 2 * var(--gutter)); margin-inline: auto; }
+  :root:not([data-theme="dark"]) .only-dark, [data-theme="dark"] .only-light { display: none; }
+
+  /* Buttons: one pair */
+  .btn {
+    display: inline-flex; align-items: center; justify-content: center; gap: 8px;
+    min-height: 44px; padding: 0 20px; border-radius: 999px;
+    font: 500 16px/1 var(--sans); text-decoration: none; cursor: pointer;
+    border: 1px solid transparent; transition: transform .12s ease, background-color .15s ease;
+  }
+  .btn:active { transform: scale(.97); }
+  .btn-primary { background: var(--btn); color: var(--btn-text); }
+  .btn-primary::before { content: ""; width: 8px; height: 8px; border-radius: 50%; background: var(--c-selection); }
+  [data-theme="dark"] .btn-primary::before { background: var(--c-accent); }
+  .btn-secondary { background: transparent; color: var(--text); border-color: var(--line); }
+  .btn-secondary:hover { background: var(--surface); }
+  .btn svg { width: 18px; height: 18px; }
+
+  /* Header */
+  header { display: flex; align-items: center; justify-content: space-between; height: 76px; }
+  .brand { display: inline-flex; align-items: center; gap: 10px; min-height: 44px; font-weight: 600; font-size: 19px; color: var(--text); text-decoration: none; letter-spacing: -0.01em; }
+  .brand img { width: 30px; height: 30px; }
+  .head-right { display: flex; align-items: center; gap: 12px; }
+  .link { color: var(--text-2); text-decoration: none; display: inline-flex; align-items: center; min-height: 44px; padding: 0 6px; }
+  .link:hover { color: var(--text); text-decoration: underline; text-underline-offset: 4px; }
+  .mode { display: inline-flex; padding: 2px; border-radius: 999px; background: var(--surface); border: 1px solid var(--line); }
+  .mode button {
+    width: 44px; height: 44px; border: 0; border-radius: 999px; background: transparent;
+    color: var(--text-3); display: grid; place-items: center; cursor: pointer;
+  }
+  .mode button svg { width: 18px; height: 18px; }
+  .mode button[aria-pressed="true"] { background: var(--bg); color: var(--text); box-shadow: 0 1px 2px rgb(0 0 0 / .12); }
+
+  /* Palette band: the theme's colors.toml keys as stripes */
+  .band { display: flex; }
+  .band i { flex: 1; background: var(--c); }
+
+  /* Hero */
+  .hero { text-align: center; padding-top: 72px; }
+  .hero h1 { font-size: clamp(36px, 4.4vw, 54px); line-height: 1.06; }
+  .hero p { text-wrap: balance; max-width: 660px; margin: 20px auto 0; font-size: 19px; color: var(--text-3); }
+  .actions { display: flex; gap: 12px; justify-content: center; flex-wrap: wrap; margin-top: 32px; }
+  .stage { position: relative; margin-top: 64px; padding-bottom: 72px; }
+  .stage .band { position: absolute; inset: 30% 0 0 0; }
+  .shot {
+    position: relative; margin-inline: auto; width: min(1200px, 100% - 2 * var(--gutter));
+    border-radius: var(--r-l); box-shadow: var(--shadow); outline: 1px solid var(--line);
+    background: var(--surface);
+  }
+  .stage picture { display: block; position: relative; }
+
+  /* Sections */
+  section { padding-block: 120px 0; }
+  .split { display: grid; grid-template-columns: 5fr 7fr; gap: 64px; align-items: center; }
+  .split.flip { grid-template-columns: 7fr 5fr; }
+  .split.flip > :first-child { order: 2; }
+  .copy h2 { font-size: clamp(28px, 3vw, 36px); line-height: 1.12; }
+  .copy p { margin-top: 16px; color: var(--text-3); max-width: 460px; }
+  .copy p + p { margin-top: 12px; }
+  .copy strong { color: var(--text); font-weight: 500; }
+  .frame { display: block; border-radius: var(--r-m); overflow: hidden; outline: 1px solid var(--line); box-shadow: var(--shadow); background: var(--surface); }
+  .frame img { width: 100%; }
+
+  /* Shift demo */
+  .card { container-type: inline-size; background: var(--surface); border: 1px solid var(--line); border-radius: var(--r-l); padding: 20px; }
+  .demo-top { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+  .theme-name { font-weight: 600; color: var(--text); display: inline-flex; align-items: center; gap: 10px; }
+  .theme-name .band { width: 44px; height: 22px; border-radius: 6px; overflow: hidden; outline: 1px solid var(--line); }
+  .seg { display: inline-flex; padding: 2px; border-radius: 10px; background: var(--bg); border: 1px solid var(--line); flex-wrap: wrap; }
+  .seg button {
+    min-height: 44px; min-width: 44px; padding: 0 12px; border: 0; border-radius: 8px; background: transparent;
+    font: 500 14px/1 var(--sans); color: var(--text-3); cursor: pointer;
+  }
+  .seg button[aria-pressed="true"] { background: var(--surface); color: var(--text); box-shadow: 0 1px 2px rgb(0 0 0 / .12); }
+  .groups { display: grid; gap: 14px; margin-top: 20px; }
+  .group-label { font-size: 12px; font-weight: 500; letter-spacing: .08em; text-transform: uppercase; color: var(--text-3); margin-bottom: 6px; }
+  .tiles { display: grid; grid-template-columns: repeat(var(--n), minmax(0, 1fr)); gap: 6px; }
+  .row-2 { display: grid; grid-template-columns: 4fr 2fr; gap: 14px; }
+  .tiles.surfaces { --n: 4; } .tiles.ui { --n: 2; } .tiles.text { --n: 5; } .tiles.ansi { --n: 8; }
+  @container (max-width: 600px) { .tiles.ansi { --n: 4; } }
+  @container (max-width: 420px) { .tiles.text { --n: 3; } .row-2 { grid-template-columns: 1fr; } }
+  .sw {
+    --on: 0;
+    --s: oklch(from var(--c)
+      clamp(0, calc(l + var(--dl) * var(--on)), 1)
+      max(0, calc(c * (1 + var(--dc) * var(--on))))
+      calc(h + var(--dh) * var(--on)));
+    position: relative; min-height: 56px; border: 0; border-radius: var(--r-s); padding: 8px 9px;
+    background: var(--s);
+    color: oklch(from var(--s) calc(0.2 + 0.76 * clamp(0, (0.62 - l) * 1000, 1)) calc(c * 0.25) h);
+    box-shadow: inset 0 0 0 1px var(--line);
+    font: 500 13px/1.2 var(--sans); text-align: left; display: flex; align-items: flex-end;
+    cursor: pointer; transition: background-color .12s linear; min-width: 0;
+  }
+  .sw span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .sw.on:not(.locked) { --on: 1; }
+  .sw svg { position: absolute; top: 7px; right: 7px; width: 14px; height: 14px; opacity: 0; }
+  .sw.locked svg { opacity: 1; }
+  .sw.locked { box-shadow: inset 0 0 0 2px currentColor; }
+  .sliders { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px 20px; margin-top: 20px; }
+  .slider label { display: flex; justify-content: space-between; font-size: 14px; color: var(--text-2); }
+  .slider output { font: 500 13px/1.4 var(--mono); color: var(--text-3); font-variant-numeric: tabular-nums; }
+  input[type="range"] { width: 100%; height: 44px; margin: 0; background: transparent; -webkit-appearance: none; appearance: none; cursor: pointer; }
+  input[type="range"]::-webkit-slider-runnable-track { height: 8px; border-radius: 99px; background: var(--track); }
+  input[type="range"]::-moz-range-track { height: 8px; border-radius: 99px; background: var(--track); }
+  input[type="range"]::-webkit-slider-thumb {
+    -webkit-appearance: none; width: 20px; height: 24px; margin-top: -8px; border-radius: 7px;
+    background: var(--c-accent); border: 3px solid var(--text);
+  }
+  input[type="range"]::-moz-range-thumb { width: 14px; height: 18px; border-radius: 7px; background: var(--c-accent); border: 3px solid var(--text); }
+  #dl { --track: linear-gradient(90deg, oklch(0.25 0.05 75), oklch(0.95 0.05 85)); }
+  #dc { --track: linear-gradient(90deg, oklch(0.6 0 0), oklch(0.6 0.16 70)); }
+  #dh { --track: linear-gradient(90deg in oklch longer hue, oklch(0.65 0.12 70), oklch(0.65 0.12 69)); }
+  .demo-foot { display: flex; justify-content: space-between; align-items: center; gap: 12px; margin-top: 8px; flex-wrap: wrap; }
+  .hint { font-size: 14px; color: var(--text-3); }
+
+  /* Variants */
+  .stack .copy { max-width: 620px; }
+  .stack .frame { margin-top: 40px; }
+
+  /* Save list */
+  .saves { margin: 28px 0 0; padding: 0; list-style: none; display: grid; gap: 18px; max-width: 480px; }
+  .saves li { display: grid; grid-template-columns: 128px 1fr; gap: 16px; }
+  .saves b { font-weight: 500; color: var(--text); }
+  .saves span { color: var(--text-3); }
+  .narrow { max-width: 400px; justify-self: center; width: 100%; }
+
+  /* Code */
+  .term { background: var(--surface); border: 1px solid var(--line); border-radius: var(--r-l); padding: 22px 24px; font: 400 14.5px/1.9 var(--mono); color: var(--text-2); overflow-wrap: break-word; }
+  .term div { padding-left: 2ch; text-indent: -2ch; }
+  .term div::before { content: "$ "; color: var(--text-3); }
+  .term .arg { color: var(--text-3); }
+  .chip { display: inline-block; width: .8em; height: .8em; border-radius: 3px; vertical-align: -1px; margin-right: 6px; background: var(--chip); outline: 1px solid var(--line); }
+
+  /* Install */
+  .install { text-align: center; padding-bottom: 120px; }
+  .install h2 { font-size: clamp(28px, 3vw, 36px); }
+  .install p { margin-top: 14px; color: var(--text-3); }
+  .install .term { max-width: 560px; margin: 32px auto 0; text-align: left; position: relative; padding-right: 96px; }
+  .copy-btn {
+    position: absolute; top: 12px; right: 12px; min-height: 44px; padding: 0 14px; border-radius: 10px;
+    background: var(--bg); border: 1px solid var(--line); color: var(--text); font: 500 14px/1 var(--sans); cursor: pointer;
+  }
+  .copy-btn:active { transform: scale(.97); }
+
+  footer .band { height: 56px; }
+  .foot { display: flex; align-items: center; justify-content: space-between; gap: 16px; min-height: 96px; color: var(--text-3); font-size: 15px; }
+  .foot nav { display: flex; gap: 8px; }
+
+  @media (max-width: 960px) {
+    .split, .split.flip { grid-template-columns: 1fr; gap: 40px; }
+    .split.flip > :first-child { order: 0; }
+    .sliders { grid-template-columns: 1fr; gap: 0; }
+    section { padding-top: 96px; }
+  }
+  @media (max-width: 640px) {
+    :root { --gutter: 16px; }
+    body { font-size: 16px; }
+    header { height: 64px; }
+    .head-right .link { display: none; }
+    .hero { padding-top: 40px; }
+    .hero p { font-size: 17px; }
+    .stage { margin-top: 44px; padding-bottom: 40px; }
+    .stage .band { top: 20%; }
+    .shot { border-radius: 10px; }
+    .card { padding: 14px; }
+    .saves li { grid-template-columns: 1fr; gap: 2px; }
+    .term { padding: 16px; font-size: 12.5px; line-height: 1.75; }
+    .install .term { padding-right: 16px; padding-top: 64px; }
+    section { padding-top: 80px; }
+    .install { padding-bottom: 80px; }
+    .foot { flex-direction: column; justify-content: center; gap: 4px; padding-block: 20px; }
+  }
+  @media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
+</style>
+</head>
+<body>
+
+<div class="wrap">
+  <header>
+    <a class="brand" href="#"><img src="img/aether-icon.png" alt="" width="30" height="30">Aether</a>
+    <div class="head-right">
+      <a class="link" href="https://github.com/omacom/aether">GitHub</a>
+      <div class="mode" role="group" aria-label="Color mode">
+        <button type="button" data-mode="dark" aria-label="Dark" aria-pressed="false">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20.985 12.486a9 9 0 1 1-9.473-9.472c.405-.022.617.46.402.803a6 6 0 0 0 8.268 8.268c.344-.215.825-.004.803.401"/></svg>
+        </button>
+        <button type="button" data-mode="light" aria-label="Light" aria-pressed="false">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"/></svg>
+        </button>
+      </div>
+    </div>
+  </header>
+</div>
+
+<main>
+  <div class="hero">
+    <div class="wrap">
+      <h1>A theme studio for Omarchy.</h1>
+      <p>Open any Omarchy theme, tune its colors while you watch them on a live desktop and in each app, and save straight back to the theme's <code>colors.toml</code>.</p>
+      <div class="actions">
+        <a class="btn btn-primary" href="#install">Install</a>
+        <a class="btn btn-secondary" href="https://github.com/omacom/aether">
+          <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 .3a12 12 0 0 0-3.8 23.4c.6.1.8-.3.8-.6v-2.2c-3.3.7-4-1.4-4-1.4-.6-1.4-1.4-1.8-1.4-1.8-1-.7.1-.7.1-.7 1.2.1 1.8 1.2 1.8 1.2 1 1.8 2.8 1.3 3.5 1 0-.8.4-1.3.7-1.6-2.7-.3-5.5-1.3-5.5-6 0-1.2.5-2.3 1.3-3.1-.2-.4-.6-1.6 0-3.2 0 0 1-.3 3.4 1.2a11.5 11.5 0 0 1 6 0c2.3-1.5 3.3-1.2 3.3-1.2.6 1.6.2 2.8 0 3.2.9.8 1.3 1.9 1.3 3.2 0 4.6-2.8 5.6-5.5 5.9.5.4.9 1 .9 2.2v3.3c0 .3.1.7.8.6A12 12 0 0 0 12 .3"/></svg>
+          GitHub
+        </a>
+      </div>
+    </div>
+    <div class="stage">
+      <div class="band" data-band aria-hidden="true"></div>
+      <picture class="only-light">
+        <source media="(max-width: 640px)" srcset="img/studio-heavy-cream-center.webp" width="1000" height="1068">
+        <img class="shot" src="img/studio-heavy-cream.webp" width="2560" height="1640" alt="The Aether studio editing Heavy Cream" loading="lazy">
+      </picture>
+      <picture class="only-dark">
+        <source media="(max-width: 640px)" srcset="img/studio-infrared-snooze-center.webp" width="1000" height="1068">
+        <img class="shot" src="img/studio-infrared-snooze.webp" width="2560" height="1640" alt="The Aether studio editing Infrared Snooze" loading="lazy">
+      </picture>
+    </div>
+  </div>
+
+  <section id="shift">
+    <div class="wrap split">
+      <div class="copy">
+        <h2>Shift a whole group at once.</h2>
+        <p>Move All, Surfaces, Text, UI or ANSI together in OKLab. Locked colors stay put.</p>
+      </div>
+      <div class="card" id="demo" style="--dl: 0; --dc: 0; --dh: 0">
+        <div class="demo-top">
+          <span class="theme-name"><span class="band" data-band aria-hidden="true"></span><span class="only-light">Heavy Cream</span><span class="only-dark">Infrared Snooze</span></span>
+          <div class="seg" role="group" aria-label="Group" id="group">
+            <button type="button" data-group="all" aria-pressed="true">All</button>
+            <button type="button" data-group="surfaces" aria-pressed="false">Surfaces</button>
+            <button type="button" data-group="text" aria-pressed="false">Text</button>
+            <button type="button" data-group="ui" aria-pressed="false">UI</button>
+            <button type="button" data-group="ansi" aria-pressed="false">ANSI</button>
+          </div>
+        </div>
+        <div class="groups" id="tiles"></div>
+        <div class="sliders">
+          <div class="slider"><label for="dl">Lightness <output id="dl-out">+0.000</output></label><input id="dl" type="range" min="-0.2" max="0.2" step="0.005" value="0"></div>
+          <div class="slider"><label for="dc">Chroma <output id="dc-out">+0%</output></label><input id="dc" type="range" min="-1" max="0.5" step="0.01" value="0"></div>
+          <div class="slider"><label for="dh">Hue <output id="dh-out">+0°</output></label><input id="dh" type="range" min="-180" max="180" step="1" value="0"></div>
+        </div>
+        <div class="demo-foot">
+          <span class="hint">Click a color to lock it.</span>
+          <button type="button" class="btn btn-secondary" id="reset">Reset</button>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section id="apps">
+    <div class="wrap split flip">
+      <div class="copy">
+        <h2>See it in each app.</h2>
+        <p>Alacritty, btop, Chromium, Foot, Ghostty, Kitty, Neovim and VS Code each get a preview built from Omarchy's template for that app.</p>
+        <p><strong>Only {App}</strong> sends every edit to that app's own overrides instead of the theme.</p>
+      </div>
+      <div class="frame"><img src="img/app-overrides.webp" width="1404" height="1372" alt="Alacritty preview with Only Alacritty switched on" loading="lazy"></div>
+    </div>
+  </section>
+
+  <section id="wallpaper">
+    <div class="wrap split">
+      <div class="copy">
+        <h2>Or start from the wallpaper.</h2>
+        <p>Click one of its dominant colors to set the selected key, or build a whole palette in one of 23 styles.</p>
+      </div>
+      <div class="frame narrow"><img src="img/wallpaper.webp" width="552" height="1020" alt="From wallpaper panel with picked colors and palette styles" loading="lazy"></div>
+    </div>
+  </section>
+
+  <section id="variants">
+    <div class="wrap stack">
+      <div class="copy">
+        <h2>Hold a variant to compare.</h2>
+        <p>Pinned snapshots, wallpaper palettes and palettes pushed by agents sit beside the original, each with its drift from it as mean ΔE. Hold one, or hold <code>Space</code>.</p>
+      </div>
+      <picture class="frame">
+        <source media="(max-width: 640px)" srcset="img/variants-two.webp" width="616" height="130">
+        <img src="img/variants.webp" width="1350" height="130" alt="Variants row: Original, Butter, Pin 1 and Sunset" loading="lazy">
+      </picture>
+    </div>
+  </section>
+
+  <section id="save">
+    <div class="wrap split flip">
+      <div class="copy">
+        <h2>Audit, then save.</h2>
+        <p>The audit counts low-contrast, too-similar and bluish colors, and Fix repairs them.</p>
+        <ul class="saves">
+          <li><b>Save</b><span>Writes only the keys you changed, keeping comments and key order.</span></li>
+          <li><b>Save &amp; Apply</b><span>Also switches Omarchy to the theme.</span></li>
+          <li><b>Live</b><span>Applies edits to your desktop as you make them, and puts it back when you turn it off.</span></li>
+        </ul>
+      </div>
+      <div class="frame narrow"><img src="img/audit.webp" width="536" height="988" alt="Audit popover listing contrast, close pairs and bluish colors" loading="lazy"></div>
+    </div>
+  </section>
+
+  <section id="agents">
+    <div class="wrap split">
+      <div class="copy">
+        <h2>Agents drive the same editor.</h2>
+        <p>Every <code>aether</code> command talks to the running studio, so an agent's edits show up live and can be compared as variants.</p>
+        <p><code>make install-skill</code> teaches Claude Code the commands.</p>
+      </div>
+      <div class="term" aria-label="Example aether commands">
+        <div>aether open heavy-cream</div>
+        <div>aether set accent=<i class="chip" style="--chip:#cc5500"></i>#cc5500</div>
+        <div>aether shift <span class="arg">--group surfaces --lightness 0.04</span></div>
+        <div>aether variant push <span class="arg">--name Warm</span> accent=<i class="chip" style="--chip:#aa4400"></i>#aa4400 <span class="arg">--select</span></div>
+        <div>aether audit heavy-cream <span class="arg">--fix</span></div>
+        <div>aether save <span class="arg">--backup --apply</span></div>
+      </div>
+    </div>
+  </section>
+
+  <section id="install" class="install">
+    <div class="wrap">
+      <h2>Install</h2>
+      <p>Needs Omarchy 4.5 or later, a Vulkan-capable GPU and a stable Rust toolchain.</p>
+      <div class="term" id="install-cmd">
+        <button type="button" class="copy-btn" id="copy">Copy</button>
+        <div>git clone https://github.com/omacom/aether.git</div>
+        <div>cd aether</div>
+        <div>make build</div>
+        <div>make install</div>
+      </div>
+    </div>
+  </section>
+</main>
+
+<footer>
+  <div class="band" data-band aria-hidden="true"></div>
+  <div class="wrap foot">
+    <span>Aether · MIT License</span>
+    <nav><a class="link" href="https://github.com/omacom/aether">GitHub</a><a class="link" href="https://omarchy.org">Omarchy</a></nav>
+  </div>
+</footer>
+
+<script>
+  const KEYS = [
+    ["surfaces", "darker", "Darker"], ["surfaces", "dark", "Dark"], ["surfaces", "background", "Background"], ["surfaces", "lighter", "Lighter"],
+    ["ui", "accent", "Accent"], ["ui", "selection", "Selection"],
+    ["text", "bright", "Bright"], ["text", "foreground", "Foreground"], ["text", "light", "Light"], ["text", "dark-fg", "Dark"], ["text", "muted", "Muted"],
+    ["ansi", "red", "Red"], ["ansi", "orange", "Orange"], ["ansi", "yellow", "Yellow"], ["ansi", "green", "Green"],
+    ["ansi", "cyan", "Cyan"], ["ansi", "blue", "Blue"], ["ansi", "magenta", "Magenta"], ["ansi", "brown", "Brown"],
+  ];
+
+  document.querySelectorAll("[data-band]").forEach((band) => {
+    band.innerHTML = KEYS.map(([, key]) => `<i style="--c: var(--c-${key})"></i>`).join("");
+  });
+
+  const html = document.documentElement;
+  const modeButtons = document.querySelectorAll("[data-mode]");
+  const showMode = () => modeButtons.forEach((b) => b.setAttribute("aria-pressed", b.dataset.mode === html.dataset.theme));
+  modeButtons.forEach((b) => b.addEventListener("click", () => {
+    html.dataset.theme = b.dataset.mode;
+    try { localStorage.setItem("theme", b.dataset.mode); } catch (e) {}
+    showMode();
+  }));
+  showMode();
+
+  const lock = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="11" width="16" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg>';
+  const tile = ([group, key, name]) =>
+    `<button type="button" class="sw on" data-group="${group}" style="--c: var(--c-${key})" aria-pressed="false" aria-label="${name}, lock"><span>${name}</span>${lock}</button>`;
+  const block = (group, label) =>
+    `<div><div class="group-label">${label}</div><div class="tiles ${group}">${KEYS.filter((k) => k[0] === group).map(tile).join("")}</div></div>`;
+  document.getElementById("tiles").innerHTML =
+    `<div class="row-2">${block("surfaces", "Surfaces")}${block("ui", "UI")}</div>` + block("text", "Text") + block("ansi", "ANSI");
+
+  const demo = document.getElementById("demo");
+  const tiles = demo.querySelectorAll(".sw");
+  tiles.forEach((t) => t.addEventListener("click", () => {
+    t.classList.toggle("locked");
+    t.setAttribute("aria-pressed", t.classList.contains("locked"));
+  }));
+
+  const groupButtons = document.querySelectorAll("#group button");
+  groupButtons.forEach((b) => b.addEventListener("click", () => {
+    groupButtons.forEach((x) => x.setAttribute("aria-pressed", x === b));
+    tiles.forEach((t) => t.classList.toggle("on", b.dataset.group === "all" || t.dataset.group === b.dataset.group));
+  }));
+
+  const sign = (n) => (n > 0 ? "+" : n < 0 ? "−" : "+");
+  const format = {
+    dl: (v) => sign(v) + Math.abs(v).toFixed(3),
+    dc: (v) => sign(v) + Math.round(Math.abs(v) * 100) + "%",
+    dh: (v) => sign(v) + Math.abs(v) + "°",
+  };
+  const sliders = Object.keys(format).map((id) => document.getElementById(id));
+  const update = (input) => {
+    demo.style.setProperty("--" + input.id, input.value);
+    document.getElementById(input.id + "-out").textContent = format[input.id](+input.value);
+  };
+  sliders.forEach((input) => {
+    input.addEventListener("input", () => update(input));
+    input.addEventListener("dblclick", () => { input.value = 0; update(input); });
+  });
+  document.getElementById("reset").addEventListener("click", () => sliders.forEach((input) => { input.value = 0; update(input); }));
+
+  const copy = document.getElementById("copy");
+  copy.addEventListener("click", async () => {
+    const text = [...document.querySelectorAll("#install-cmd div")].map((d) => d.textContent).join("\n");
+    try { await navigator.clipboard.writeText(text); copy.textContent = "Copied"; }
+    catch (e) { copy.textContent = "Select and copy"; }
+    setTimeout(() => (copy.textContent = "Copy"), 1600);
+  });
+</script>
+</body>
+</html>
