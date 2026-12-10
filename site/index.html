@@ -12,12 +12,26 @@
     try { stored = localStorage.getItem("theme"); } catch (e) {}
     var dark = stored ? stored === "dark" : matchMedia("(prefers-color-scheme: dark)").matches;
     document.documentElement.dataset.theme = dark ? "dark" : "light";
+    document.documentElement.classList.add("js");
   })();
 </script>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=DM+Sans:opsz,wght@9..40,400;9..40,500;9..40,600&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+<link href="https://fonts.googleapis.com/css2?family=DM+Sans:opsz,wght@9..40,300..700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
 <style>
+  /* Hero palette: animatable, set from JS per theme */
+  @property --h-bg      { syntax: "<color>"; inherits: true; initial-value: #150b0b; }
+  @property --h-darker  { syntax: "<color>"; inherits: true; initial-value: #090505; }
+  @property --h-lighter { syntax: "<color>"; inherits: true; initial-value: #211312; }
+  @property --h-bright  { syntax: "<color>"; inherits: true; initial-value: #d8b8a2; }
+  @property --h-fg      { syntax: "<color>"; inherits: true; initial-value: #c2a08e; }
+  @property --h-muted   { syntax: "<color>"; inherits: true; initial-value: #896d65; }
+  @property --h-accent  { syntax: "<color>"; inherits: true; initial-value: #cc432e; }
+  @property --h-c1      { syntax: "<color>"; inherits: true; initial-value: #c2445f; }
+  @property --h-c2      { syntax: "<color>"; inherits: true; initial-value: #c99a4a; }
+  @property --h-c3      { syntax: "<color>"; inherits: true; initial-value: #c4865f; }
+  @property --h-c4      { syntax: "<color>"; inherits: true; initial-value: #ad6670; }
+
   /* Heavy Cream, from its colors.toml */
   :root {
     color-scheme: light;
@@ -28,21 +42,23 @@
     --c-cyan: #008474; --c-blue: #33699e; --c-magenta: #b1386c; --c-brown: #964e26;
 
     --bg: var(--c-lighter);
-    --surface: var(--c-background);
+    --bg-2: var(--c-background);
+    --surface: #fffaf0;
     --text: var(--c-bright);
     --text-2: var(--c-foreground);
     --text-3: var(--c-dark-fg);
     --accent: var(--c-accent);
-    --line: color-mix(in oklab, var(--c-bright) 13%, transparent);
+    --line: color-mix(in oklab, var(--c-bright) 12%, transparent);
     --btn: var(--c-bright);
     --btn-text: var(--c-lighter);
-    --shadow: 0 1px 2px rgb(65 58 48 / .08), 0 12px 32px -12px rgb(65 58 48 / .28);
+    --shadow: 0 1px 2px rgb(65 58 48 / .08), 0 18px 40px -18px rgb(65 58 48 / .35);
+    --frame-shadow: 0 2px 6px rgb(65 58 48 / .10), 0 60px 120px -40px rgb(65 58 48 / .45);
+    --dim: var(--c-lighter);
 
     --sans: "DM Sans", system-ui, sans-serif;
     --mono: "JetBrains Mono", ui-monospace, monospace;
-    --r-s: 8px; --r-m: 12px; --r-l: 18px;
-    --gutter: 24px;
-    --wide: 1200px;
+    --gutter: clamp(16px, 4vw, 56px);
+    --ease: cubic-bezier(.2, .7, .1, 1);
   }
 
   /* Infrared Snooze, from its colors.toml */
@@ -55,213 +71,316 @@
     --c-cyan: #b8603e; --c-blue: #c4865f; --c-magenta: #ad6670; --c-brown: #6b3f30;
 
     --bg: var(--c-background);
+    --bg-2: var(--c-dark);
     --surface: var(--c-lighter);
     --text-3: #a5887b;
     --accent: #e0603f;
     --line: color-mix(in oklab, var(--c-bright) 12%, transparent);
     --btn-text: var(--c-background);
-    --shadow: 0 1px 2px rgb(0 0 0 / .3), 0 16px 40px -16px rgb(0 0 0 / .6);
+    --shadow: 0 1px 2px rgb(0 0 0 / .3), 0 18px 44px -18px rgb(0 0 0 / .7);
+    --frame-shadow: 0 2px 8px rgb(0 0 0 / .4), 0 60px 140px -40px rgb(0 0 0 / .9);
+    --dim: var(--c-darker);
   }
 
   *, *::before, *::after { box-sizing: border-box; }
   html { -webkit-text-size-adjust: 100%; }
   body {
-    margin: 0;
-    background: var(--bg);
-    color: var(--text-2);
-    font: 400 17px/1.55 var(--sans);
-    -webkit-font-smoothing: antialiased;
-    overflow-x: hidden;
+    margin: 0; background: var(--bg); color: var(--text-2);
+    font: 400 17px/1.55 var(--sans); -webkit-font-smoothing: antialiased;
+    overflow-x: clip;
   }
   img { display: block; max-width: 100%; height: auto; }
   a { color: inherit; }
-  h1, h2, h3 { color: var(--text); margin: 0; font-weight: 600; letter-spacing: -0.015em; text-wrap: balance; }
+  h1, h2, h3 { margin: 0; font-weight: 600; text-wrap: balance; }
   p { margin: 0; text-wrap: pretty; }
-  code { font-family: var(--mono); font-size: .88em; }
-  :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
-
-  .wrap { width: min(var(--wide), 100% - 2 * var(--gutter)); margin-inline: auto; }
+  code, kbd { font-family: var(--mono); font-size: .86em; }
+  :focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; border-radius: 6px; }
   :root:not([data-theme="dark"]) .only-dark, [data-theme="dark"] .only-light { display: none; }
+  .sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 
-  /* Buttons: one pair */
   .btn {
-    display: inline-flex; align-items: center; justify-content: center; gap: 8px;
-    min-height: 44px; padding: 0 20px; border-radius: 999px;
+    display: inline-flex; align-items: center; justify-content: center; gap: 10px;
+    min-height: 48px; padding: 0 22px; border-radius: 999px;
     font: 500 16px/1 var(--sans); text-decoration: none; cursor: pointer;
-    border: 1px solid transparent; transition: transform .12s ease, background-color .15s ease;
+    border: 1px solid transparent; transition: transform .15s var(--ease), background-color .2s;
   }
   .btn:active { transform: scale(.97); }
-  .btn-primary { background: var(--btn); color: var(--btn-text); }
-  .btn-primary::before { content: ""; width: 8px; height: 8px; border-radius: 50%; background: var(--c-selection); }
-  [data-theme="dark"] .btn-primary::before { background: var(--c-accent); }
-  .btn-secondary { background: transparent; color: var(--text); border-color: var(--line); }
-  .btn-secondary:hover { background: var(--surface); }
   .btn svg { width: 18px; height: 18px; }
 
-  /* Header */
-  header { display: flex; align-items: center; justify-content: space-between; height: 76px; }
-  .brand { display: inline-flex; align-items: center; gap: 10px; min-height: 44px; font-weight: 600; font-size: 19px; color: var(--text); text-decoration: none; letter-spacing: -0.01em; }
+  /* ───────────── Hero ───────────── */
+  .hero {
+    --h-text: var(--h-bright);
+    position: relative; isolation: isolate;
+    min-height: max(640px, 100svh);
+    display: grid; grid-template-rows: auto 1fr auto;
+    color: var(--h-fg); background: var(--h-bg);
+    transition: --h-bg 1.2s var(--ease), --h-darker 1.2s var(--ease), --h-lighter 1.2s var(--ease),
+      --h-accent 1.2s var(--ease), --h-c1 1.2s var(--ease), --h-c2 1.2s var(--ease), --h-c3 1.2s var(--ease), --h-c4 1.2s var(--ease),
+      --h-bright .26s ease .5s, --h-fg .26s ease .5s, --h-muted .26s ease .5s;
+    overflow: clip;
+  }
+  .field { position: absolute; inset: 0; z-index: -1; }
+  .field canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
+  /* Fallback when WebGL is missing: the same palette as layered gradients */
+  .field-css {
+    position: absolute; inset: 0;
+    background:
+      radial-gradient(60% 70% at 82% 18%, color-mix(in oklab, var(--h-accent) 70%, transparent), transparent 70%),
+      radial-gradient(50% 60% at 98% 78%, color-mix(in oklab, var(--h-c4) 60%, transparent), transparent 70%),
+      radial-gradient(45% 50% at 58% 92%, color-mix(in oklab, var(--h-c1) 55%, transparent), transparent 72%),
+      radial-gradient(40% 45% at 62% 40%, color-mix(in oklab, var(--h-c2) 40%, transparent), transparent 70%),
+      linear-gradient(100deg, var(--h-bg) 30%, var(--h-lighter) 70%, var(--h-darker));
+  }
+  .has-gl .field-css { display: none; }
+  .grain {
+    position: absolute; inset: 0; pointer-events: none; opacity: .07; mix-blend-mode: overlay;
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.9' numOctaves='2' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
+  }
+
+  .nav {
+    display: flex; align-items: center; justify-content: space-between; gap: 16px;
+    padding: 18px var(--gutter) 0; height: 84px;
+  }
+  .brand { display: inline-flex; align-items: center; gap: 10px; min-height: 44px; font-weight: 600; font-size: 19px; color: var(--h-text); text-decoration: none; letter-spacing: -0.01em; }
   .brand img { width: 30px; height: 30px; }
-  .head-right { display: flex; align-items: center; gap: 12px; }
-  .link { color: var(--text-2); text-decoration: none; display: inline-flex; align-items: center; min-height: 44px; padding: 0 6px; }
-  .link:hover { color: var(--text); text-decoration: underline; text-underline-offset: 4px; }
-  .mode { display: inline-flex; padding: 2px; border-radius: 999px; background: var(--surface); border: 1px solid var(--line); }
-  .mode button {
-    width: 44px; height: 44px; border: 0; border-radius: 999px; background: transparent;
-    color: var(--text-3); display: grid; place-items: center; cursor: pointer;
+  .nav-right {
+    display: flex; align-items: center; gap: 2px; padding: 3px 3px 3px 8px; border-radius: 999px;
+    background: color-mix(in oklab, var(--h-bg) 62%, transparent);
+    border: 1px solid color-mix(in oklab, var(--h-text) 14%, transparent);
+    backdrop-filter: blur(14px) saturate(1.2); -webkit-backdrop-filter: blur(14px) saturate(1.2);
   }
+  .nav .link { color: var(--h-text); text-decoration: none; display: inline-flex; align-items: center; min-height: 40px; padding: 0 12px; font-weight: 500; font-size: 15.5px; border-radius: 999px; }
+  .nav .link:hover { background: color-mix(in oklab, var(--h-text) 10%, transparent); }
+  .nav .link:hover { color: var(--h-text); }
+  .mode { display: inline-flex; margin-left: 6px; }
+  .mode button { width: 40px; height: 40px; border: 0; border-radius: 999px; background: transparent; color: var(--h-fg); display: grid; place-items: center; cursor: pointer; }
   .mode button svg { width: 18px; height: 18px; }
-  .mode button[aria-pressed="true"] { background: var(--bg); color: var(--text); box-shadow: 0 1px 2px rgb(0 0 0 / .12); }
+  .mode button[aria-pressed="true"] { background: var(--h-text); color: var(--h-bg); }
 
-  /* Palette band: the theme's colors.toml keys as stripes */
-  .band { display: flex; }
-  .band i { flex: 1; background: var(--c); }
-
-  /* Hero */
-  .hero { text-align: center; padding-top: 72px; }
-  .hero h1 { font-size: clamp(36px, 4.4vw, 54px); line-height: 1.06; }
-  .hero p { text-wrap: balance; max-width: 660px; margin: 20px auto 0; font-size: 19px; color: var(--text-3); }
-  .actions { display: flex; gap: 12px; justify-content: center; flex-wrap: wrap; margin-top: 32px; }
-  .stage { position: relative; margin-top: 64px; padding-bottom: 72px; }
-  .stage .band { position: absolute; inset: 30% 0 0 0; }
-  .shot {
-    position: relative; margin-inline: auto; width: min(1200px, 100% - 2 * var(--gutter));
-    border-radius: var(--r-l); box-shadow: var(--shadow); outline: 1px solid var(--line);
-    background: var(--surface);
+  .hero-main { align-self: end; padding: 0 var(--gutter) clamp(28px, 6vh, 64px); max-width: 1240px; }
+  .eyebrow {
+    display: inline-flex; align-items: center; gap: 10px; margin-bottom: clamp(18px, 3vh, 28px);
+    font: 500 13px/1 var(--mono); letter-spacing: .04em; color: var(--h-fg);
   }
-  .stage picture { display: block; position: relative; }
-
-  /* Sections */
-  section { padding-block: 120px 0; }
-  .split { display: grid; grid-template-columns: 5fr 7fr; gap: 64px; align-items: center; }
-  .split.flip { grid-template-columns: 7fr 5fr; }
-  .split.flip > :first-child { order: 2; }
-  .copy h2 { font-size: clamp(28px, 3vw, 36px); line-height: 1.12; }
-  .copy p { margin-top: 16px; color: var(--text-3); max-width: 460px; }
-  .copy p + p { margin-top: 12px; }
-  .copy strong { color: var(--text); font-weight: 500; }
-  .frame { display: block; border-radius: var(--r-m); overflow: hidden; outline: 1px solid var(--line); box-shadow: var(--shadow); background: var(--surface); }
-  .frame img { width: 100%; }
-
-  /* Shift demo */
-  .card { container-type: inline-size; background: var(--surface); border: 1px solid var(--line); border-radius: var(--r-l); padding: 20px; }
-  .demo-top { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
-  .theme-name { font-weight: 600; color: var(--text); display: inline-flex; align-items: center; gap: 10px; }
-  .theme-name .band { width: 44px; height: 22px; border-radius: 6px; overflow: hidden; outline: 1px solid var(--line); }
-  .seg { display: inline-flex; padding: 2px; border-radius: 10px; background: var(--bg); border: 1px solid var(--line); flex-wrap: wrap; }
-  .seg button {
-    min-height: 44px; min-width: 44px; padding: 0 12px; border: 0; border-radius: 8px; background: transparent;
-    font: 500 14px/1 var(--sans); color: var(--text-3); cursor: pointer;
+  .eyebrow::before { content: ""; width: 8px; height: 8px; border-radius: 2px; background: var(--h-accent); }
+  .hero h1 {
+    color: var(--h-text);
+    font-size: clamp(52px, 9.4vw, 156px); line-height: .9; letter-spacing: -0.045em; font-weight: 600;
+    margin-left: -0.04em;
   }
-  .seg button[aria-pressed="true"] { background: var(--surface); color: var(--text); box-shadow: 0 1px 2px rgb(0 0 0 / .12); }
-  .groups { display: grid; gap: 14px; margin-top: 20px; }
-  .group-label { font-size: 12px; font-weight: 500; letter-spacing: .08em; text-transform: uppercase; color: var(--text-3); margin-bottom: 6px; }
-  .tiles { display: grid; grid-template-columns: repeat(var(--n), minmax(0, 1fr)); gap: 6px; }
-  .row-2 { display: grid; grid-template-columns: 4fr 2fr; gap: 14px; }
-  .tiles.surfaces { --n: 4; } .tiles.ui { --n: 2; } .tiles.text { --n: 5; } .tiles.ansi { --n: 8; }
-  @container (max-width: 600px) { .tiles.ansi { --n: 4; } }
-  @container (max-width: 420px) { .tiles.text { --n: 3; } .row-2 { grid-template-columns: 1fr; } }
-  .sw {
-    --on: 0;
-    --s: oklch(from var(--c)
-      clamp(0, calc(l + var(--dl) * var(--on)), 1)
-      max(0, calc(c * (1 + var(--dc) * var(--on))))
-      calc(h + var(--dh) * var(--on)));
-    position: relative; min-height: 56px; border: 0; border-radius: var(--r-s); padding: 8px 9px;
-    background: var(--s);
-    color: oklch(from var(--s) calc(0.2 + 0.76 * clamp(0, (0.62 - l) * 1000, 1)) calc(c * 0.25) h);
-    box-shadow: inset 0 0 0 1px var(--line);
-    font: 500 13px/1.2 var(--sans); text-align: left; display: flex; align-items: flex-end;
-    cursor: pointer; transition: background-color .12s linear; min-width: 0;
+  .hero h1 .soft { color: var(--h-accent); transition: color .3s; }
+  .hero h1 .ln { display: inline-block; }
+  @keyframes rise { from { opacity: 0; transform: translateY(.35em); } }
+  @keyframes fadeUp { from { opacity: 0; transform: translateY(14px); } }
+  @keyframes fadeIn { from { opacity: 0; } }
+  .hero h1 .ln { animation: rise 1.1s var(--ease) both; }
+  .hero h1 .ln:last-child { animation-delay: .09s; }
+  .eyebrow { animation: fadeUp .9s var(--ease) .05s both; }
+  .hero-sub { animation: fadeUp .9s var(--ease) .28s both; }
+  .actions { animation: fadeUp .9s var(--ease) .38s both; }
+  .now { animation: fadeIn 1s ease .5s both; }
+  .field canvas { animation: fadeIn 1.4s ease both; }
+  .hero-sub { margin-top: clamp(20px, 3.2vh, 32px); max-width: 520px; font-size: clamp(17px, 1.35vw, 20px); line-height: 1.5; color: var(--h-fg); }
+  .hero-sub code { color: var(--h-text); }
+  .actions { display: flex; gap: 12px; flex-wrap: wrap; margin-top: clamp(24px, 4vh, 36px); }
+  .hero .btn-primary { background: var(--h-text); color: var(--h-bg); }
+  .hero .btn-primary::before { content: ""; width: 8px; height: 8px; border-radius: 50%; background: var(--h-accent); }
+  .hero .btn-secondary {
+    color: var(--h-text); border-color: color-mix(in oklab, var(--h-text) 22%, transparent);
+    background: color-mix(in oklab, var(--h-bg) 40%, transparent);
+    backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px);
   }
-  .sw span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .sw.on:not(.locked) { --on: 1; }
-  .sw svg { position: absolute; top: 7px; right: 7px; width: 14px; height: 14px; opacity: 0; }
-  .sw.locked svg { opacity: 1; }
-  .sw.locked { box-shadow: inset 0 0 0 2px currentColor; }
-  .sliders { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px 20px; margin-top: 20px; }
-  .slider label { display: flex; justify-content: space-between; font-size: 14px; color: var(--text-2); }
-  .slider output { font: 500 13px/1.4 var(--mono); color: var(--text-3); font-variant-numeric: tabular-nums; }
-  input[type="range"] { width: 100%; height: 44px; margin: 0; background: transparent; -webkit-appearance: none; appearance: none; cursor: pointer; }
-  input[type="range"]::-webkit-slider-runnable-track { height: 8px; border-radius: 99px; background: var(--track); }
-  input[type="range"]::-moz-range-track { height: 8px; border-radius: 99px; background: var(--track); }
-  input[type="range"]::-webkit-slider-thumb {
-    -webkit-appearance: none; width: 20px; height: 24px; margin-top: -8px; border-radius: 7px;
-    background: var(--c-accent); border: 3px solid var(--text);
+  .hero .btn-secondary:hover { background: color-mix(in oklab, var(--h-text) 10%, transparent); }
+
+  .now { padding: 0 var(--gutter) clamp(18px, 3vh, 28px); }
+  .now-row { display: flex; align-items: end; justify-content: space-between; gap: 16px; margin-bottom: 12px; }
+  .now-btn {
+    display: grid; gap: 4px; text-align: left; padding: 6px 0; min-height: 44px;
+    background: none; border: 0; color: inherit; font: inherit; cursor: pointer;
   }
-  input[type="range"]::-moz-range-thumb { width: 14px; height: 18px; border-radius: 7px; background: var(--c-accent); border: 3px solid var(--text); }
-  #dl { --track: linear-gradient(90deg, oklch(0.25 0.05 75), oklch(0.95 0.05 85)); }
-  #dc { --track: linear-gradient(90deg, oklch(0.6 0 0), oklch(0.6 0.16 70)); }
-  #dh { --track: linear-gradient(90deg in oklch longer hue, oklch(0.65 0.12 70), oklch(0.65 0.12 69)); }
-  .demo-foot { display: flex; justify-content: space-between; align-items: center; gap: 12px; margin-top: 8px; flex-wrap: wrap; }
-  .hint { font-size: 14px; color: var(--text-3); }
+  .now-k { font: 500 11.5px/1 var(--mono); letter-spacing: .08em; text-transform: uppercase; color: var(--h-fg); display: flex; gap: 10px; align-items: center; }
+  .now-k .bar { position: relative; width: 56px; height: 2px; background: color-mix(in oklab, var(--h-text) 18%, transparent); overflow: hidden; border-radius: 2px; }
+  .now-k .bar::after { content: ""; position: absolute; inset: 0; background: var(--h-text); transform-origin: 0 50%; transform: scaleX(0); }
+  .now-k .bar.run::after { animation: fill var(--dur, 4s) linear forwards; }
+  @keyframes fill { to { transform: scaleX(1); } }
+  .now-name { font-size: clamp(20px, 1.8vw, 26px); font-weight: 600; letter-spacing: -0.02em; color: var(--h-text); display: inline-flex; align-items: center; gap: 10px; }
+  .now-name .nm { display: inline-block; }
+  .now-name .nm.swap { animation: swapIn .6s var(--ease); }
+  @keyframes swapIn { from { opacity: 0; transform: translateY(10px); filter: blur(4px); } }
+  .now-name svg { width: 18px; height: 18px; opacity: .55; transition: transform .2s var(--ease), opacity .2s; }
+  .now-btn:hover .now-name svg { transform: translateX(3px); opacity: 1; }
+  .now-meta { font: 400 12.5px/1.6 var(--mono); color: var(--h-fg); text-align: right; padding-bottom: 9px; }
+  .now-meta b { font-weight: 500; color: var(--h-text); }
 
-  /* Variants */
-  .stack .copy { max-width: 620px; }
-  .stack .frame { margin-top: 40px; }
+  .hband { display: grid; grid-template-columns: 4fr 2fr 5fr 8fr; gap: 6px; }
+  .hband .g { display: flex; height: 14px; border-radius: 4px; overflow: hidden; box-shadow: 0 0 0 1px color-mix(in oklab, var(--h-text) 14%, transparent); }
+  .hband i { flex: 1; background: var(--c, transparent); transition: background-color .7s var(--ease); transition-delay: calc(var(--i) * 34ms); }
+  .hband-legend { display: grid; grid-template-columns: 4fr 2fr 5fr 8fr; gap: 6px; margin-top: 8px; font: 400 11px/1 var(--mono); color: var(--h-fg); letter-spacing: .04em; }
 
-  /* Save list */
-  .saves { margin: 28px 0 0; padding: 0; list-style: none; display: grid; gap: 18px; max-width: 480px; }
-  .saves li { display: grid; grid-template-columns: 128px 1fr; gap: 16px; }
-  .saves b { font-weight: 500; color: var(--text); }
+  /* ───────────── Tour ───────────── */
+  .tour-intro { padding: clamp(96px, 14vh, 160px) var(--gutter) clamp(32px, 5vh, 56px); max-width: 1240px; margin: 0 auto; display: grid; grid-template-columns: 1fr auto; gap: 24px 48px; align-items: end; }
+  .kicker { font: 500 12px/1 var(--mono); letter-spacing: .08em; text-transform: uppercase; color: var(--accent); margin-bottom: 18px; }
+  .tour-intro h2 { color: var(--text); font-size: clamp(36px, 5.4vw, 76px); line-height: .98; letter-spacing: -0.045em; }
+  .tour-intro p { color: var(--text-3); max-width: 360px; font-size: 16px; }
+  .scroll-hint { display: inline-flex; align-items: center; gap: 8px; margin-top: 14px; font: 400 12.5px/1 var(--mono); color: var(--text-3); }
+  .scroll-hint svg { width: 14px; height: 14px; animation: nudge 1.8s var(--ease) infinite; }
+  @keyframes nudge { 50% { transform: translateY(3px); } }
+
+  .tour { position: relative; }
+  .stage { position: sticky; top: 0; height: 100vh; height: 100svh; overflow: hidden; }
+  .cam {
+    position: absolute; left: 0; top: 0; width: 2880px; height: 1800px;
+    transform-origin: 0 0; will-change: transform; border-radius: 36px;
+    box-shadow: var(--frame-shadow);
+  }
+  .cam img {
+    position: absolute; inset: 0; width: 2880px; height: 1800px; max-width: none;
+    border-radius: 36px; outline: 2px solid var(--line); outline-offset: -2px;
+  }
+  .cam .ov { opacity: 0; will-change: opacity; }
+
+  .spot { position: absolute; inset: 0; pointer-events: none; opacity: 0; will-change: opacity; }
+  .spot i { position: absolute; background: var(--dim); will-change: transform; }
+  .spot .t, .spot .b { left: -50vw; width: 200vw; height: 200vh; top: 0; }
+  .spot .l, .spot .r { top: -50vh; height: 200vh; width: 200vw; left: 0; }
+  .spot .t { -webkit-mask: linear-gradient(to top, transparent, #000 64px); mask: linear-gradient(to top, transparent, #000 64px); }
+  .spot .b { -webkit-mask: linear-gradient(to bottom, transparent, #000 64px); mask: linear-gradient(to bottom, transparent, #000 64px); }
+  .spot .l { -webkit-mask: linear-gradient(to left, transparent, #000 64px); mask: linear-gradient(to left, transparent, #000 64px); }
+  .spot .r { -webkit-mask: linear-gradient(to right, transparent, #000 64px); mask: linear-gradient(to right, transparent, #000 64px); }
+
+  .vf { position: absolute; left: 0; top: 0; pointer-events: none; opacity: 0; will-change: opacity; }
+  .vf b { position: absolute; left: 0; top: 0; width: 18px; height: 18px; border: 0 solid var(--accent); will-change: transform; }
+  .vf .c1 { border-top-width: 2px; border-left-width: 2px; border-top-left-radius: 6px; }
+  .vf .c2 { border-top-width: 2px; border-right-width: 2px; border-top-right-radius: 6px; }
+  .vf .c3 { border-bottom-width: 2px; border-left-width: 2px; border-bottom-left-radius: 6px; }
+  .vf .c4 { border-bottom-width: 2px; border-right-width: 2px; border-bottom-right-radius: 6px; }
+
+  .cap {
+    position: absolute; left: 0; top: 0; width: var(--cw, 360px);
+    background: color-mix(in oklab, var(--surface) 92%, transparent);
+    backdrop-filter: blur(16px) saturate(1.2); -webkit-backdrop-filter: blur(16px) saturate(1.2);
+    border: 1px solid var(--line); border-radius: 18px; box-shadow: var(--shadow);
+    padding: 20px 22px 22px; opacity: 0; visibility: hidden; will-change: transform, opacity;
+  }
+  .cap-top { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 14px; }
+  .cap-n { font: 500 12px/1 var(--mono); color: var(--text-3); letter-spacing: .04em; }
+  .cap-n b { color: var(--accent); font-weight: 500; }
+  .cap-tag { font: 500 11px/1 var(--mono); letter-spacing: .08em; text-transform: uppercase; color: var(--text-3); }
+  .cap h3 { color: var(--text); font-size: 24px; line-height: 1.12; letter-spacing: -0.025em; }
+  .cap p { margin-top: 10px; color: var(--text-3); font-size: 15.5px; line-height: 1.5; }
+  .cap p strong { color: var(--text); font-weight: 500; }
+  .chips { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 16px; }
+  .chip {
+    display: inline-flex; align-items: center; gap: 7px; height: 28px; padding: 0 10px; border-radius: 8px;
+    font: 500 12px/1 var(--mono); color: var(--text-2); background: var(--bg); border: 1px solid var(--line);
+  }
+  .chip .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--accent); }
+  .chip .sw { width: 10px; height: 10px; border-radius: 3px; background: var(--c); box-shadow: inset 0 0 0 1px var(--line); }
+  kbd { display: inline-flex; align-items: center; height: 24px; padding: 0 8px; border-radius: 6px; border: 1px solid var(--line); border-bottom-width: 2px; background: var(--bg); color: var(--text); font-size: 12px; }
+  .toggle { width: 26px; height: 15px; border-radius: 99px; background: var(--text); position: relative; }
+  .toggle::after { content: ""; position: absolute; right: 2px; top: 2px; width: 11px; height: 11px; border-radius: 50%; background: var(--bg); }
+  .saves { list-style: none; margin: 14px 0 0; padding: 0; display: grid; gap: 10px; }
+  .saves li { display: grid; grid-template-columns: 104px 1fr; gap: 10px; font-size: 14.5px; line-height: 1.4; }
+  .saves b { color: var(--text); font-weight: 500; }
   .saves span { color: var(--text-3); }
-  .narrow { max-width: 400px; justify-self: center; width: 100%; }
+  .mini-term { margin-top: 14px; padding: 12px 14px; border-radius: 12px; background: var(--bg); border: 1px solid var(--line); font: 400 12px/1.85 var(--mono); color: var(--text-2); overflow-x: auto; white-space: nowrap; }
+  .mini-term div::before { content: "$ "; color: var(--text-3); }
+  .mini-term .arg { color: var(--text-3); }
+  .mini-term i { display: inline-block; width: .8em; height: .8em; border-radius: 2px; vertical-align: -1px; margin-right: 5px; background: var(--c); }
 
-  /* Code */
-  .term { background: var(--surface); border: 1px solid var(--line); border-radius: var(--r-l); padding: 22px 24px; font: 400 14.5px/1.9 var(--mono); color: var(--text-2); overflow-wrap: break-word; }
+  .hud {
+    position: absolute; left: 50%; bottom: clamp(14px, 3vh, 28px); transform: translateX(-50%);
+    display: flex; align-items: center; gap: 14px; padding: 8px 14px 8px 16px; border-radius: 999px;
+    background: color-mix(in oklab, var(--surface) 88%, transparent); border: 1px solid var(--line);
+    backdrop-filter: blur(14px); -webkit-backdrop-filter: blur(14px); box-shadow: var(--shadow);
+    font: 500 12px/1 var(--mono); color: var(--text-3); opacity: 0; will-change: opacity; white-space: nowrap;
+  }
+  .hud-label { min-width: 15ch; color: var(--text); }
+  .hud-label b { color: var(--accent); font-weight: 500; margin-right: 8px; }
+  .hud-segs { display: flex; gap: 4px; }
+  .hud-segs span { position: relative; width: 22px; height: 4px; border-radius: 4px; background: var(--line); overflow: hidden; }
+  .hud-segs span::after { content: ""; position: absolute; inset: 0; background: var(--accent); transform-origin: 0 50%; transform: scaleX(var(--p, 0)); }
+
+  /* Static crops: reduced motion and no-JS */
+  .crops { display: none; max-width: 1240px; margin: 0 auto; padding: 0 var(--gutter); }
+  .crop-item { display: grid; grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr); gap: clamp(24px, 4vw, 64px); align-items: center; padding: 40px 0; border-top: 1px solid var(--line); }
+  .crop {
+    position: relative; overflow: hidden; border-radius: 14px; border: 1px solid var(--line); box-shadow: var(--shadow);
+    aspect-ratio: var(--w) / var(--h); width: min(100%, calc(var(--w) * 1.5px), calc(600px * var(--w) / var(--h))); justify-self: center; background: var(--bg-2);
+  }
+  .crop img { position: absolute; max-width: none; height: auto; width: calc(1440 / var(--w) * 100%); left: calc(var(--x) / var(--w) * -100%); top: calc(var(--y) / var(--h) * -100%); }
+  .crop-item .cap { position: static; opacity: 1; visibility: visible; width: auto; backdrop-filter: none; -webkit-backdrop-filter: none; }
+
+  html:not(.js) .tour, html:not(.js) .tour-hint { display: none; }
+  html:not(.js) .crops { display: block; }
+  @media (prefers-reduced-motion: reduce) {
+    .tour, .scroll-hint { display: none; }
+    .crops { display: block; }
+    .hband i, .hero { transition: none !important; }
+    .hero *, .field canvas { animation: none !important; }
+    .now-name .nm.swap { animation: none; }
+    .now-k .bar { display: none; }
+  }
+
+  /* ───────────── Install + footer ───────────── */
+  .install { padding: clamp(96px, 16vh, 180px) var(--gutter) clamp(80px, 12vh, 140px); max-width: 1240px; margin: 0 auto; display: grid; grid-template-columns: 1fr 1fr; gap: 32px 64px; align-items: center; }
+  .install h2 { color: var(--text); font-size: clamp(36px, 5vw, 72px); line-height: 1; letter-spacing: -0.045em; }
+  .install p { margin-top: 16px; color: var(--text-3); max-width: 420px; }
+  .term { position: relative; background: var(--surface); border: 1px solid var(--line); border-radius: 18px; padding: 22px 104px 22px 24px; font: 400 14.5px/1.95 var(--mono); color: var(--text-2); box-shadow: var(--shadow); overflow-wrap: anywhere; }
   .term div { padding-left: 2ch; text-indent: -2ch; }
   .term div::before { content: "$ "; color: var(--text-3); }
-  .term .arg { color: var(--text-3); }
-  .chip { display: inline-block; width: .8em; height: .8em; border-radius: 3px; vertical-align: -1px; margin-right: 6px; background: var(--chip); outline: 1px solid var(--line); }
-
-  /* Install */
-  .install { text-align: center; padding-bottom: 120px; }
-  .install h2 { font-size: clamp(28px, 3vw, 36px); }
-  .install p { margin-top: 14px; color: var(--text-3); }
-  .install .term { max-width: 560px; margin: 32px auto 0; text-align: left; position: relative; padding-right: 96px; }
   .copy-btn {
-    position: absolute; top: 12px; right: 12px; min-height: 44px; padding: 0 14px; border-radius: 10px;
+    position: absolute; top: 12px; right: 12px; min-height: 44px; padding: 0 16px; border-radius: 10px;
     background: var(--bg); border: 1px solid var(--line); color: var(--text); font: 500 14px/1 var(--sans); cursor: pointer;
   }
   .copy-btn:active { transform: scale(.97); }
+  footer .fband { display: flex; height: 56px; }
+  footer .fband i { flex: 1; background: var(--c); }
+  .foot { display: flex; align-items: center; justify-content: space-between; gap: 16px; min-height: 88px; padding: 0 var(--gutter); color: var(--text-3); font-size: 15px; }
+  .foot nav { display: flex; gap: 4px; }
+  .foot .link { text-decoration: none; display: inline-flex; align-items: center; min-height: 44px; padding: 0 10px; }
+  .foot .link:hover { color: var(--text); }
 
-  footer .band { height: 56px; }
-  .foot { display: flex; align-items: center; justify-content: space-between; gap: 16px; min-height: 96px; color: var(--text-3); font-size: 15px; }
-  .foot nav { display: flex; gap: 8px; }
-
-  @media (max-width: 960px) {
-    .split, .split.flip { grid-template-columns: 1fr; gap: 40px; }
-    .split.flip > :first-child { order: 0; }
-    .sliders { grid-template-columns: 1fr; gap: 0; }
-    section { padding-top: 96px; }
+  @media (max-width: 900px) {
+    .tour-intro { grid-template-columns: 1fr; }
+    .install { grid-template-columns: 1fr; }
+    .crop-item { grid-template-columns: minmax(0, 1fr); }
   }
   @media (max-width: 640px) {
-    :root { --gutter: 16px; }
     body { font-size: 16px; }
-    header { height: 64px; }
-    .head-right .link { display: none; }
-    .hero { padding-top: 40px; }
-    .hero p { font-size: 17px; }
-    .stage { margin-top: 44px; padding-bottom: 40px; }
-    .stage .band { top: 20%; }
-    .shot { border-radius: 10px; }
-    .card { padding: 14px; }
-    .saves li { grid-template-columns: 1fr; gap: 2px; }
-    .term { padding: 16px; font-size: 12.5px; line-height: 1.75; }
-    .install .term { padding-right: 16px; padding-top: 64px; }
-    section { padding-top: 80px; }
-    .install { padding-bottom: 80px; }
+    .nav { height: 72px; padding-top: 12px; }
+    .nav .link { display: none; }
+    .hero h1 { font-size: clamp(46px, 14.6vw, 72px); line-height: .92; }
+    .hero-sub { font-size: 16.5px; }
+    .actions .btn { flex: 1; }
+    .now-meta { display: none; }
+    .hband { gap: 4px; }
+    .hband .g { height: 12px; }
+    .hband-legend { font-size: 10px; gap: 4px; }
+    .cap { padding: 16px 18px 18px; border-radius: 16px; }
+    .cap h3 { font-size: 20px; }
+    .cap p { font-size: 14.5px; margin-top: 6px; }
+    .chips { margin-top: 12px; }
+    .saves li { grid-template-columns: 1fr; gap: 0; font-size: 14px; }
+    .saves { gap: 6px; margin-top: 10px; }
+    .mini-term { font-size: 11px; }
+    .hud { gap: 10px; padding: 7px 12px; }
+    .hud-label { min-width: 0; }
+    .hud-segs span { width: 12px; }
+    .term { padding: 64px 16px 16px; font-size: 12.5px; line-height: 1.8; }
     .foot { flex-direction: column; justify-content: center; gap: 4px; padding-block: 20px; }
   }
-  @media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
 </style>
 </head>
 <body>
 
-<div class="wrap">
-  <header>
-    <a class="brand" href="#"><img src="img/aether-icon.png" alt="" width="30" height="30">Aether</a>
-    <div class="head-right">
+<header class="hero" id="top">
+  <div class="field" aria-hidden="true"><div class="field-css"></div><div class="grain"></div></div>
+
+  <nav class="nav" aria-label="Main">
+    <a class="brand" href="#top"><img src="img/aether-icon-96.png" alt="" width="30" height="30">Aether</a>
+    <div class="nav-right">
+      <a class="link" href="#install">Install</a>
       <a class="link" href="https://github.com/omacom/aether">GitHub</a>
       <div class="mode" role="group" aria-label="Color mode">
         <button type="button" data-mode="dark" aria-label="Dark" aria-pressed="false">
@@ -272,217 +391,603 @@
         </button>
       </div>
     </div>
-  </header>
-</div>
+  </nav>
 
-<main>
-  <div class="hero">
-    <div class="wrap">
-      <h1>A theme studio for Omarchy.</h1>
-      <p>Open any Omarchy theme, tune its colors while you watch them on a live desktop and in each app, and save straight back to the theme's <code>colors.toml</code>.</p>
-      <div class="actions">
-        <a class="btn btn-primary" href="#install">Install</a>
-        <a class="btn btn-secondary" href="https://github.com/omacom/aether">
-          <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 .3a12 12 0 0 0-3.8 23.4c.6.1.8-.3.8-.6v-2.2c-3.3.7-4-1.4-4-1.4-.6-1.4-1.4-1.8-1.4-1.8-1-.7.1-.7.1-.7 1.2.1 1.8 1.2 1.8 1.2 1 1.8 2.8 1.3 3.5 1 0-.8.4-1.3.7-1.6-2.7-.3-5.5-1.3-5.5-6 0-1.2.5-2.3 1.3-3.1-.2-.4-.6-1.6 0-3.2 0 0 1-.3 3.4 1.2a11.5 11.5 0 0 1 6 0c2.3-1.5 3.3-1.2 3.3-1.2.6 1.6.2 2.8 0 3.2.9.8 1.3 1.9 1.3 3.2 0 4.6-2.8 5.6-5.5 5.9.5.4.9 1 .9 2.2v3.3c0 .3.1.7.8.6A12 12 0 0 0 12 .3"/></svg>
-          GitHub
-        </a>
-      </div>
-    </div>
-    <div class="stage">
-      <div class="band" data-band aria-hidden="true"></div>
-      <picture class="only-light">
-        <source media="(max-width: 640px)" srcset="img/studio-heavy-cream-center.webp" width="1000" height="1068">
-        <img class="shot" src="img/studio-heavy-cream.webp" width="2560" height="1640" alt="The Aether studio editing Heavy Cream" loading="lazy">
-      </picture>
-      <picture class="only-dark">
-        <source media="(max-width: 640px)" srcset="img/studio-infrared-snooze-center.webp" width="1000" height="1068">
-        <img class="shot" src="img/studio-infrared-snooze.webp" width="2560" height="1640" alt="The Aether studio editing Infrared Snooze" loading="lazy">
-      </picture>
+  <div class="hero-main" id="hero-copy">
+    <div class="eyebrow">For Omarchy 4.5 and later</div>
+    <h1><span class="ln">A theme studio</span><br><span class="ln">for <span class="soft">Omarchy.</span></span></h1>
+    <p class="hero-sub">Open any Omarchy theme, tune its colors while you watch them on a live desktop and in each app, and save straight back to the theme's <code>colors.toml</code>.</p>
+    <div class="actions">
+      <a class="btn btn-primary" href="#install">Install</a>
+      <a class="btn btn-secondary" href="https://github.com/omacom/aether">
+        <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 .3a12 12 0 0 0-3.8 23.4c.6.1.8-.3.8-.6v-2.2c-3.3.7-4-1.4-4-1.4-.6-1.4-1.4-1.8-1.4-1.8-1-.7.1-.7.1-.7 1.2.1 1.8 1.2 1.8 1.2 1 1.8 2.8 1.3 3.5 1 0-.8.4-1.3.7-1.6-2.7-.3-5.5-1.3-5.5-6 0-1.2.5-2.3 1.3-3.1-.2-.4-.6-1.6 0-3.2 0 0 1-.3 3.4 1.2a11.5 11.5 0 0 1 6 0c2.3-1.5 3.3-1.2 3.3-1.2.6 1.6.2 2.8 0 3.2.9.8 1.3 1.9 1.3 3.2 0 4.6-2.8 5.6-5.5 5.9.5.4.9 1 .9 2.2v3.3c0 .3.1.7.8.6A12 12 0 0 0 12 .3"/></svg>
+        GitHub
+      </a>
     </div>
   </div>
 
-  <section id="shift">
-    <div class="wrap split">
-      <div class="copy">
-        <h2>Shift a whole group at once.</h2>
-        <p>Move All, Surfaces, Text, UI or ANSI together in OKLab. Locked colors stay put.</p>
+  <div class="now">
+    <div class="now-row">
+      <button type="button" class="now-btn" id="next-theme" aria-label="Show the next theme">
+        <span class="now-k">Now theming <span class="bar" id="bar"></span></span>
+        <span class="now-name"><span class="nm" id="theme-name" aria-live="polite">Infrared Snooze</span>
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6"/></svg>
+        </span>
+      </button>
+      <div class="now-meta"><b id="theme-idx">02</b> / <span id="theme-count">06</span> · colors.toml · <span id="theme-mode">dark</span></div>
+    </div>
+    <div class="hband" id="hband" aria-hidden="true"></div>
+    <div class="hband-legend" aria-hidden="true"><span>surfaces</span><span>ui</span><span>text</span><span>ansi</span></div>
+  </div>
+</header>
+
+<main>
+  <div class="tour-intro">
+    <div>
+      <div class="kicker">The studio</div>
+      <h2>One window.<br>Every color in the theme.</h2>
+    </div>
+    <div>
+      <p>The real editor, one part at a time.</p>
+      <div class="scroll-hint"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 5v14M6 13l6 6 6-6"/></svg>7 stops</div>
+    </div>
+  </div>
+
+  <section class="tour" id="tour" aria-label="Editor tour">
+    <div class="stage" id="stage">
+      <div class="cam" id="cam">
+        <img class="only-light" src="img/heavy-cream.webp" width="2880" height="1800" alt="The Aether editor with Heavy Cream open" decoding="async">
+        <img class="only-dark" src="img/infrared-snooze.webp" width="2880" height="1800" alt="The Aether editor with Infrared Snooze open" decoding="async">
+        <img class="ov" data-scene="wallpaper" src="img/wallpaper-tray.webp" width="2880" height="1800" alt="" decoding="async" loading="lazy">
+        <img class="ov" data-scene="apps" src="img/app-overrides.webp" width="2880" height="1800" alt="" decoding="async" loading="lazy">
+        <img class="ov" data-scene="audit" src="img/audit-popover.webp" width="2880" height="1800" alt="" decoding="async" loading="lazy">
       </div>
-      <div class="card" id="demo" style="--dl: 0; --dc: 0; --dh: 0">
-        <div class="demo-top">
-          <span class="theme-name"><span class="band" data-band aria-hidden="true"></span><span class="only-light">Heavy Cream</span><span class="only-dark">Infrared Snooze</span></span>
-          <div class="seg" role="group" aria-label="Group" id="group">
-            <button type="button" data-group="all" aria-pressed="true">All</button>
-            <button type="button" data-group="surfaces" aria-pressed="false">Surfaces</button>
-            <button type="button" data-group="text" aria-pressed="false">Text</button>
-            <button type="button" data-group="ui" aria-pressed="false">UI</button>
-            <button type="button" data-group="ansi" aria-pressed="false">ANSI</button>
-          </div>
-        </div>
-        <div class="groups" id="tiles"></div>
-        <div class="sliders">
-          <div class="slider"><label for="dl">Lightness <output id="dl-out">+0.000</output></label><input id="dl" type="range" min="-0.2" max="0.2" step="0.005" value="0"></div>
-          <div class="slider"><label for="dc">Chroma <output id="dc-out">+0%</output></label><input id="dc" type="range" min="-1" max="0.5" step="0.01" value="0"></div>
-          <div class="slider"><label for="dh">Hue <output id="dh-out">+0°</output></label><input id="dh" type="range" min="-180" max="180" step="1" value="0"></div>
-        </div>
-        <div class="demo-foot">
-          <span class="hint">Click a color to lock it.</span>
-          <button type="button" class="btn btn-secondary" id="reset">Reset</button>
-        </div>
-      </div>
+      <div class="spot" id="spot" aria-hidden="true"><i class="t"></i><i class="b"></i><i class="l"></i><i class="r"></i></div>
+      <div class="vf" id="vf" aria-hidden="true"><b class="c1"></b><b class="c2"></b><b class="c3"></b><b class="c4"></b></div>
+      <div id="caps"></div>
+      <div class="hud" id="hud" aria-hidden="true"><span class="hud-label" id="hud-label"></span><span class="hud-segs" id="hud-segs"></span></div>
     </div>
   </section>
 
-  <section id="apps">
-    <div class="wrap split flip">
-      <div class="copy">
-        <h2>See it in each app.</h2>
-        <p>Alacritty, btop, Chromium, Foot, Ghostty, Kitty, Neovim and VS Code each get a preview built from Omarchy's template for that app.</p>
-        <p><strong>Only {App}</strong> sends every edit to that app's own overrides instead of the theme.</p>
-      </div>
-      <div class="frame"><img src="img/app-overrides.webp" width="1404" height="1372" alt="Alacritty preview with Only Alacritty switched on" loading="lazy"></div>
-    </div>
-  </section>
+  <div class="crops" id="crops"></div>
 
-  <section id="wallpaper">
-    <div class="wrap split">
-      <div class="copy">
-        <h2>Or start from the wallpaper.</h2>
-        <p>Click one of its dominant colors to set the selected key, or build a whole palette in one of 23 styles.</p>
-      </div>
-      <div class="frame narrow"><img src="img/wallpaper.webp" width="552" height="1020" alt="From wallpaper panel with picked colors and palette styles" loading="lazy"></div>
-    </div>
-  </section>
-
-  <section id="variants">
-    <div class="wrap stack">
-      <div class="copy">
-        <h2>Hold a variant to compare.</h2>
-        <p>Pinned snapshots, wallpaper palettes and palettes pushed by agents sit beside the original, each with its drift from it as mean ΔE. Hold one, or hold <code>Space</code>.</p>
-      </div>
-      <picture class="frame">
-        <source media="(max-width: 640px)" srcset="img/variants-two.webp" width="616" height="130">
-        <img src="img/variants.webp" width="1350" height="130" alt="Variants row: Original, Butter, Pin 1 and Sunset" loading="lazy">
-      </picture>
-    </div>
-  </section>
-
-  <section id="save">
-    <div class="wrap split flip">
-      <div class="copy">
-        <h2>Audit, then save.</h2>
-        <p>The audit counts low-contrast, too-similar and bluish colors, and Fix repairs them.</p>
-        <ul class="saves">
-          <li><b>Save</b><span>Writes only the keys you changed, keeping comments and key order.</span></li>
-          <li><b>Save &amp; Apply</b><span>Also switches Omarchy to the theme.</span></li>
-          <li><b>Live</b><span>Applies edits to your desktop as you make them, and puts it back when you turn it off.</span></li>
-        </ul>
-      </div>
-      <div class="frame narrow"><img src="img/audit.webp" width="536" height="988" alt="Audit popover listing contrast, close pairs and bluish colors" loading="lazy"></div>
-    </div>
-  </section>
-
-  <section id="agents">
-    <div class="wrap split">
-      <div class="copy">
-        <h2>Agents drive the same editor.</h2>
-        <p>Every <code>aether</code> command talks to the running studio, so an agent's edits show up live and can be compared as variants.</p>
-        <p><code>make install-skill</code> teaches Claude Code the commands.</p>
-      </div>
-      <div class="term" aria-label="Example aether commands">
-        <div>aether open heavy-cream</div>
-        <div>aether set accent=<i class="chip" style="--chip:#cc5500"></i>#cc5500</div>
-        <div>aether shift <span class="arg">--group surfaces --lightness 0.04</span></div>
-        <div>aether variant push <span class="arg">--name Warm</span> accent=<i class="chip" style="--chip:#aa4400"></i>#aa4400 <span class="arg">--select</span></div>
-        <div>aether audit heavy-cream <span class="arg">--fix</span></div>
-        <div>aether save <span class="arg">--backup --apply</span></div>
-      </div>
-    </div>
-  </section>
-
-  <section id="install" class="install">
-    <div class="wrap">
-      <h2>Install</h2>
+  <section class="install" id="install">
+    <div>
+      <div class="kicker">Install</div>
+      <h2>Build it, then open a theme.</h2>
       <p>Needs Omarchy 4.5 or later, a Vulkan-capable GPU and a stable Rust toolchain.</p>
-      <div class="term" id="install-cmd">
-        <button type="button" class="copy-btn" id="copy">Copy</button>
-        <div>git clone https://github.com/omacom/aether.git</div>
-        <div>cd aether</div>
-        <div>make build</div>
-        <div>make install</div>
-      </div>
+    </div>
+    <div class="term" id="install-cmd">
+      <button type="button" class="copy-btn" id="copy">Copy</button>
+      <div>git clone https://github.com/omacom/aether.git</div>
+      <div>cd aether</div>
+      <div>make build</div>
+      <div>make install</div>
     </div>
   </section>
 </main>
 
 <footer>
-  <div class="band" data-band aria-hidden="true"></div>
-  <div class="wrap foot">
+  <div class="fband" id="fband" aria-hidden="true"></div>
+  <div class="foot">
     <span>Aether · MIT License</span>
-    <nav><a class="link" href="https://github.com/omacom/aether">GitHub</a><a class="link" href="https://omarchy.org">Omarchy</a></nav>
+    <nav aria-label="Footer"><a class="link" href="https://github.com/omacom/aether">GitHub</a><a class="link" href="https://omarchy.org">Omarchy</a></nav>
   </div>
 </footer>
 
 <script>
-  const KEYS = [
-    ["surfaces", "darker", "Darker"], ["surfaces", "dark", "Dark"], ["surfaces", "background", "Background"], ["surfaces", "lighter", "Lighter"],
-    ["ui", "accent", "Accent"], ["ui", "selection", "Selection"],
-    ["text", "bright", "Bright"], ["text", "foreground", "Foreground"], ["text", "light", "Light"], ["text", "dark-fg", "Dark"], ["text", "muted", "Muted"],
-    ["ansi", "red", "Red"], ["ansi", "orange", "Orange"], ["ansi", "yellow", "Yellow"], ["ansi", "green", "Green"],
-    ["ansi", "cyan", "Cyan"], ["ansi", "blue", "Blue"], ["ansi", "magenta", "Magenta"], ["ansi", "brown", "Brown"],
-  ];
-
-  document.querySelectorAll("[data-band]").forEach((band) => {
-    band.innerHTML = KEYS.map(([, key]) => `<i style="--c: var(--c-${key})"></i>`).join("");
-  });
-
+(() => {
+  "use strict";
   const html = document.documentElement;
+  const reduce = matchMedia("(prefers-reduced-motion: reduce)");
+  const KEYS = ["darker", "dark", "background", "lighter", "accent", "selection",
+    "bright", "foreground", "light", "dark-fg", "muted",
+    "red", "orange", "yellow", "green", "cyan", "blue", "magenta", "brown"];
+  const GROUPS = [4, 2, 5, 8];
+
+  /* Palettes in colors.toml key order. Heavy Cream and Infrared Snooze match the page CSS;
+     Bloom Protocol is read off the editor screenshots; the rest follow their upstream schemes. */
+  const THEMES = [
+    { name: "Heavy Cream", mode: "light", c: ["#dec185","#ebd39f","#f5e2b9","#fbefd2","#9b6d00","#f3c460","#2f2a23","#413a30","#574e42","#685d50","#8e7f68","#ce0000","#c84b00","#b56100","#637d00","#008474","#33699e","#b1386c","#964e26"] },
+    { name: "Infrared Snooze", mode: "dark", c: ["#090505","#0f0808","#150b0b","#211312","#cc432e","#3d1f1c","#d8b8a2","#c2a08e","#b69684","#896d65","#785c56","#c2445f","#d27a3a","#c99a4a","#993223","#b8603e","#c4865f","#ad6670","#6b3f30"] },
+    { name: "Bloom Protocol", mode: "dark", c: ["#05070f","#080a14","#0b0e1c","#172033","#739fd2","#304669","#fff3e7","#e8dac7","#f5e9da","#a9a7a9","#68758d","#cc234b","#9b9692","#b76aff","#b6d572","#949ca6","#739fd2","#fa40a9","#8b858c"] },
+    { name: "Tokyo Night", mode: "dark", c: ["#13141c","#16161e","#1a1b26","#24283b","#7aa2f7","#33467c","#c0caf5","#a9b1d6","#9aa5ce","#737aa2","#565f89","#f7768e","#ff9e64","#e0af68","#9ece6a","#7dcfff","#7aa2f7","#bb9af7","#a9826a"] },
+    { name: "Flexoki Light", mode: "light", c: ["#dad8ce","#e6e4d9","#f2f0e5","#fffcf0","#205ea6","#cde0ea","#100f0f","#1c1b1a","#403e3c","#575653","#878580","#af3029","#bc5215","#ad8301","#66800b","#24837b","#205ea6","#a02f6f","#8b5a2b"] },
+    { name: "Kanagawa", mode: "dark", c: ["#16161d","#1a1a22","#1f1f28","#2a2a37","#7e9cd8","#2d4f67","#e6e0c2","#dcd7ba","#c8c093","#9a9480","#727169","#c34043","#ffa066","#c0a36e","#76946a","#6a9589","#7e9cd8","#957fb8","#9e7a54"] },
+  ];
+  const K = (t, k) => t.c[KEYS.indexOf(k)];
+
+  /* ── colour math: hex ⇄ OKLab, for smooth palette morphs ── */
+  const hex2rgb = (h) => [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16) / 255);
+  const toLin = (c) => (c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4);
+  const toSrgb = (c) => (c <= 0.0031308 ? 12.92 * c : 1.055 * c ** (1 / 2.4) - 0.055);
+  function rgb2lab([r, g, b]) {
+    r = toLin(r); g = toLin(g); b = toLin(b);
+    const l = Math.cbrt(0.4122214708 * r + 0.5363325363 * g + 0.0514459929 * b);
+    const m = Math.cbrt(0.2119034982 * r + 0.6806995451 * g + 0.1073969566 * b);
+    const s = Math.cbrt(0.0883024619 * r + 0.2817188376 * g + 0.6299787005 * b);
+    return [0.2104542553 * l + 0.793617785 * m - 0.0040720468 * s, 1.9779984951 * l - 2.428592205 * m + 0.4505937099 * s, 0.0259040371 * l + 0.7827717662 * m - 0.808675766 * s];
+  }
+  function lab2rgb([L, a, b]) {
+    const l = (L + 0.3963377774 * a + 0.2158037573 * b) ** 3;
+    const m = (L - 0.1055613458 * a - 0.0638541728 * b) ** 3;
+    const s = (L - 0.0894841775 * a - 1.291485548 * b) ** 3;
+    return [4.0767416621 * l - 3.3077115913 * m + 0.2309699292 * s, -1.2684380046 * l + 2.6097574011 * m - 0.3413193965 * s, -0.0041960863 * l - 0.7034186147 * m + 1.707614701 * s]
+      .map((c) => Math.min(1, Math.max(0, toSrgb(c))));
+  }
+
+  /* ── Hero: palette state ── */
+  const hero = document.querySelector(".hero");
+  const band = document.getElementById("hband");
+  let k = 0;
+  GROUPS.reduce((start, n) => {
+    const g = document.createElement("span");
+    g.className = "g";
+    for (let i = 0; i < n; i++) g.insertAdjacentHTML("beforeend", `<i style="--i:${start + i}" title="${KEYS[start + i]}"></i>`);
+    band.appendChild(g);
+    return start + n;
+  }, 0);
+  const stripes = band.querySelectorAll("i");
+  document.getElementById("fband").innerHTML = KEYS.map((key) => `<i style="--c: var(--c-${key})"></i>`).join("");
+  document.getElementById("theme-count").textContent = String(THEMES.length).padStart(2, "0");
+
+  const fieldSlots = (t) => ["darker", "background", "lighter", "accent", "selection", "red", "yellow", "green", "blue", "magenta", "orange", "cyan"].map((key) => rgb2lab(hex2rgb(K(t, key))));
+  let palFrom = fieldSlots(THEMES[0]), palTo = palFrom, morphStart = -1e9;
+  const MORPH = 1400, HOLD = 4200;
+
+  function applyTheme(i, instant) {
+    k = (i + THEMES.length) % THEMES.length;
+    const t = THEMES[k];
+    const set = (p, key) => hero.style.setProperty(p, K(t, key));
+    set("--h-bg", "background"); set("--h-darker", "darker"); set("--h-lighter", "lighter");
+    set("--h-bright", "bright"); set("--h-fg", "foreground"); set("--h-muted", "muted"); set("--h-accent", "accent");
+    set("--h-c1", "red"); set("--h-c2", "yellow"); set("--h-c3", "blue"); set("--h-c4", "magenta");
+    stripes.forEach((s, j) => s.style.setProperty("--c", t.c[j]));
+    const nm = document.getElementById("theme-name");
+    nm.textContent = t.name;
+    nm.classList.remove("swap"); void nm.offsetWidth; nm.classList.add("swap");
+    document.getElementById("theme-idx").textContent = String(k + 1).padStart(2, "0");
+    document.getElementById("theme-mode").textContent = t.mode;
+    palFrom = currentPal(); palTo = fieldSlots(t); morphStart = instant ? -1e9 : performance.now();
+    if (instant) palFrom = palTo;
+    restartBar();
+  }
+  const ease = (x) => (x < 0.5 ? 4 * x * x * x : 1 - (-2 * x + 2) ** 3 / 2);
+  function morphT(now) { return Math.min(1, Math.max(0, (now - morphStart) / MORPH)); }
+  function currentPal() {
+    const m = morphT(performance.now());
+    return palTo.map((c, i) => c.map((v, j) => palFrom[i][j] + (v - palFrom[i][j]) * m));
+  }
+
+  const bar = document.getElementById("bar");
+  let cycleTimer = 0, heroVisible = true;
+  function restartBar() {
+    clearTimeout(cycleTimer);
+    bar.classList.remove("run"); void bar.offsetWidth;
+    if (reduce.matches) return;
+    bar.style.setProperty("--dur", HOLD + "ms");
+    bar.classList.add("run");
+    cycleTimer = setTimeout(() => { if (heroVisible && !document.hidden) applyTheme(k + 1); else restartBar(); }, HOLD);
+  }
+  document.getElementById("next-theme").addEventListener("click", () => applyTheme(k + 1));
+
+  /* ── Hero: WebGL2 field ── */
+  const VS = `#version 300 es
+in vec2 p; void main(){ gl_Position = vec4(p, 0., 1.); }`;
+  const FS = `#version 300 es
+precision highp float;
+uniform vec2 uRes; uniform float uTime; uniform vec2 uMouse; uniform float uPull;
+uniform vec3 uA[12]; uniform vec3 uB[12]; uniform float uMix; uniform vec4 uScrim; uniform float uScale;
+out vec4 o;
+vec3 lab2lin(vec3 c){
+  float l = c.x + .3963377774*c.y + .2158037573*c.z;
+  float m = c.x - .1055613458*c.y - .0638541728*c.z;
+  float s = c.x - .0894841775*c.y - 1.291485548*c.z;
+  l*=l*l; m*=m*m; s*=s*s;
+  return vec3(4.0767416621*l - 3.3077115913*m + .2309699292*s, -1.2684380046*l + 2.6097574011*m - .3413193965*s, -.0041960863*l - .7034186147*m + 1.707614701*s);
+}
+vec3 lin2srgb(vec3 c){ c = clamp(c, 0., 1.); return mix(12.92*c, 1.055*pow(c, vec3(1./2.4)) - .055, step(.0031308, c)); }
+vec2 h2(vec2 p){ p = vec2(dot(p, vec2(127.1, 311.7)), dot(p, vec2(269.5, 183.3))); return -1. + 2.*fract(sin(p)*43758.5453); }
+float noise(vec2 p){
+  vec2 i = floor(p), f = fract(p), u = f*f*(3.-2.*f);
+  return mix(mix(dot(h2(i), f), dot(h2(i+vec2(1,0)), f-vec2(1,0)), u.x),
+             mix(dot(h2(i+vec2(0,1)), f-vec2(0,1)), dot(h2(i+vec2(1,1)), f-vec2(1,1)), u.x), u.y);
+}
+float fbm(vec2 p){ float v = 0., a = .5; mat2 r = mat2(1.6, 1.2, -1.2, 1.6); for (int i = 0; i < 5; i++){ v += a*noise(p); p = r*p; a *= .5; } return v; }
+float sdBox(vec2 p, vec2 b, float r){ vec2 q = abs(p) - b + r; return length(max(q, 0.)) + min(max(q.x, q.y), 0.) - r; }
+void main(){
+  vec2 frag = gl_FragCoord.xy;
+  vec2 uv = frag / uRes;
+  float asp = uRes.x / uRes.y;
+  vec2 p = vec2(uv.x*asp, uv.y) * 1.35;
+  float t = uTime;
+  vec2 m = vec2(uMouse.x*asp, uMouse.y) * 1.35;
+  vec2 d = p - m;
+  float fall = exp(-dot(d, d)*2.2);
+  float ang = uPull * fall * 1.1;
+  p = m + mat2(cos(ang), -sin(ang), sin(ang), cos(ang)) * d;
+  p += normalize(d + 1e-4) * fall * uPull * -.12;
+
+  vec2 q = vec2(fbm(p + vec2(0., t*.035)), fbm(p + vec2(5.2, 1.3) - t*.028));
+  vec2 r = vec2(fbm(p + 2.6*q + vec2(1.7, 9.2) + t*.05), fbm(p + 2.6*q + vec2(8.3, 2.8) - t*.042));
+  float f = fbm(p + 2.2*r);
+
+  /* re-theme wave: palettes swap left to right, broken up by the flow */
+  float s = clamp(.62*uv.x + .38*(f*1.2 + .5), 0., 1.);
+  float w = clamp((uMix*1.4 - s) / .4, 0., 1.);
+  w = w*w*(3.-2.*w);
+  vec3 P[12];
+  for (int i = 0; i < 12; i++) P[i] = mix(uA[i], uB[i], w);
+
+  float L = P[1].x;
+  float light = smoothstep(.45, .7, L);
+
+  vec3 base = mix(P[0], P[1], smoothstep(-.35, .15, f));
+  base = mix(base, P[2], smoothstep(.05, .5, f + .25*q.x) * .75);
+
+  /* ribbons: ridged flow lines that carry the palette's hues */
+  float rid = 1. - abs(2.*fbm(p*.75 + 1.5*r + vec2(t*.02, -t*.03)) * 1.7);
+  rid = clamp(rid, 0., 1.);
+  float ribbon = pow(rid, 3.);
+  float core = pow(rid, 14.);
+  float body = smoothstep(-.15, .75, length(r)*1.1 + .6*f);
+  float g = fract(r.x*.75 + q.y*.6 + f*.3 + t*.005) * 6.;
+  vec3 hues[7]; hues[0]=P[3]; hues[1]=P[9]; hues[2]=P[5]; hues[3]=P[10]; hues[4]=P[6]; hues[5]=P[8]; hues[6]=P[3];
+  int gi = int(floor(g));
+  vec3 hue = vec3(0.);
+  for (int i = 0; i < 6; i++) if (i == gi) hue = mix(hues[i], hues[i+1], fract(g));
+  /* sit hues at a lightness that glows on dark and stays rich on light */
+  hue.x = mix(hue.x, mix(.66, .64, light), .3);
+  hue.yz *= mix(1.15, 1.05, light);
+
+  /* scrim behind the headline */
+  float sd = sdBox(frag - uScrim.xy, uScrim.zw, 40.*uScale);
+  float scrim = 1. - smoothstep(-60.*uScale, 170.*uScale, sd);
+
+  float amt = clamp(ribbon*.85 + body*.7, 0., 1.) * mix(.98, .84, light);
+  /* on wide screens the right side carries the colour; on tall ones, the top */
+  float dir = asp > 1. ? smoothstep(.05, .62, uv.x + .2*uv.y) : smoothstep(.35, .95, uv.y);
+  amt *= mix(.35, 1., dir);
+  amt *= 1. - .82*scrim;
+  vec3 col = mix(base, hue, amt);
+  /* bright cores on dark themes, ink cores on light ones */
+  col.x += core * (1. - scrim) * mix(.16, -.08, light) * dir;
+  /* faint OKLab contour lines */
+  float iso = abs(fract(f*9. + .5) - .5) / fwidth(f*9.);
+  col.x += (1. - clamp(iso, 0., 1.)) * mix(.025, -.02, light) * (1. - scrim) * dir;
+  col = mix(col, P[1], scrim * .5);
+  col.x -= (1. - light) * .05 * smoothstep(.5, 1.4, length((uv - vec2(.5))*vec2(1.2, 1.)));
+
+  vec3 rgb = lin2srgb(lab2lin(col));
+  rgb += (fract(sin(dot(frag, vec2(12.9898, 78.233)))*43758.5453) - .5) / 255.;
+  o = vec4(rgb, 1.);
+}`;
+
+  const field = document.querySelector(".field");
+  let gl = null, prog, U = {};
+  const canvas = document.createElement("canvas");
+  try { gl = canvas.getContext("webgl2", { antialias: false, alpha: false, premultipliedAlpha: false, preserveDrawingBuffer: true }); } catch (e) {}
+  if (gl) {
+    const sh = (type, src) => { const s = gl.createShader(type); gl.shaderSource(s, src); gl.compileShader(s); if (!gl.getShaderParameter(s, gl.COMPILE_STATUS)) throw new Error(gl.getShaderInfoLog(s)); return s; };
+    try {
+      prog = gl.createProgram();
+      gl.attachShader(prog, sh(gl.VERTEX_SHADER, VS)); gl.attachShader(prog, sh(gl.FRAGMENT_SHADER, FS));
+      gl.linkProgram(prog);
+      if (!gl.getProgramParameter(prog, gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(prog));
+      gl.useProgram(prog);
+      const buf = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, buf);
+      gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 3, -1, -1, 3]), gl.STATIC_DRAW);
+      const loc = gl.getAttribLocation(prog, "p"); gl.enableVertexAttribArray(loc); gl.vertexAttribPointer(loc, 2, gl.FLOAT, false, 0, 0);
+      ["uRes", "uTime", "uMouse", "uPull", "uA", "uB", "uMix", "uScrim", "uScale"].forEach((n) => (U[n] = gl.getUniformLocation(prog, n)));
+      field.prepend(canvas);
+      html.classList.add("has-gl");
+    } catch (e) { console.warn("Aether hero: WebGL unavailable, using CSS field.", e); gl = null; }
+  }
+
+  const copyEl = document.getElementById("hero-copy");
+  let scrim = [0, 0, 0, 0], RS = 1;
+  function sizeField() {
+    if (!gl) return;
+    const r = hero.getBoundingClientRect();
+    RS = Math.min(1.2, Math.max(0.75, (window.devicePixelRatio || 1) * 0.6));
+    canvas.width = Math.round(r.width * RS); canvas.height = Math.round(r.height * RS);
+    gl.viewport(0, 0, canvas.width, canvas.height);
+    const c = copyEl.getBoundingClientRect();
+    const h1 = copyEl.querySelector("h1").getBoundingClientRect();
+    const x0 = c.left - r.left, x1 = Math.max(h1.right, c.left + 520) - r.left;
+    const y0 = c.top - r.top, y1 = c.bottom - r.top;
+    scrim = [((x0 + x1) / 2) * RS, (r.height - (y0 + y1) / 2) * RS, ((x1 - x0) / 2) * RS, ((y1 - y0) / 2) * RS];
+    if (reduce.matches) draw(performance.now());
+  }
+
+  const mouse = { x: 0.72, y: 0.6, tx: 0.72, ty: 0.6, pull: 0, tpull: 0 };
+  hero.addEventListener("pointermove", (e) => {
+    const r = hero.getBoundingClientRect();
+    mouse.tx = (e.clientX - r.left) / r.width; mouse.ty = 1 - (e.clientY - r.top) / r.height; mouse.tpull = 1;
+  });
+  hero.addEventListener("pointerleave", () => (mouse.tpull = 0));
+
+  const t0 = performance.now();
+  function draw(now) {
+    if (!gl) return;
+    const still = reduce.matches;
+    mouse.x += (mouse.tx - mouse.x) * 0.06; mouse.y += (mouse.ty - mouse.y) * 0.06; mouse.pull += (mouse.tpull - mouse.pull) * 0.04;
+    gl.uniform2f(U.uRes, canvas.width, canvas.height);
+    gl.uniform1f(U.uTime, still ? 12 : 12 + (now - t0) / 1000);
+    gl.uniform2f(U.uMouse, mouse.x, mouse.y);
+    gl.uniform1f(U.uPull, still ? 0 : mouse.pull);
+    gl.uniform3fv(U.uA, palFrom.flat()); gl.uniform3fv(U.uB, palTo.flat());
+    gl.uniform1f(U.uMix, still ? 1 : ease(morphT(now)));
+    gl.uniform4f(U.uScrim, ...scrim);
+    gl.uniform1f(U.uScale, RS);
+    gl.drawArrays(gl.TRIANGLES, 0, 3);
+  }
+  function heroLoop(now) {
+    if (heroVisible && !document.hidden && !reduce.matches) draw(now);
+    requestAnimationFrame(heroLoop);
+  }
+  new IntersectionObserver(([e]) => (heroVisible = e.isIntersecting)).observe(hero);
+
+  /* ── Mode toggle (page palette); also jumps the hero to that theme ── */
   const modeButtons = document.querySelectorAll("[data-mode]");
   const showMode = () => modeButtons.forEach((b) => b.setAttribute("aria-pressed", b.dataset.mode === html.dataset.theme));
   modeButtons.forEach((b) => b.addEventListener("click", () => {
     html.dataset.theme = b.dataset.mode;
     try { localStorage.setItem("theme", b.dataset.mode); } catch (e) {}
     showMode();
+    applyTheme(b.dataset.mode === "dark" ? 1 : 0);
+    if (reduce.matches) draw(performance.now());
   }));
   showMode();
 
-  const lock = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="11" width="16" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg>';
-  const tile = ([group, key, name]) =>
-    `<button type="button" class="sw on" data-group="${group}" style="--c: var(--c-${key})" aria-pressed="false" aria-label="${name}, lock"><span>${name}</span>${lock}</button>`;
-  const block = (group, label) =>
-    `<div><div class="group-label">${label}</div><div class="tiles ${group}">${KEYS.filter((k) => k[0] === group).map(tile).join("")}</div></div>`;
-  document.getElementById("tiles").innerHTML =
-    `<div class="row-2">${block("surfaces", "Surfaces")}${block("ui", "UI")}</div>` + block("text", "Text") + block("ansi", "ANSI");
-
-  const demo = document.getElementById("demo");
-  const tiles = demo.querySelectorAll(".sw");
-  tiles.forEach((t) => t.addEventListener("click", () => {
-    t.classList.toggle("locked");
-    t.setAttribute("aria-pressed", t.classList.contains("locked"));
-  }));
-
-  const groupButtons = document.querySelectorAll("#group button");
-  groupButtons.forEach((b) => b.addEventListener("click", () => {
-    groupButtons.forEach((x) => x.setAttribute("aria-pressed", x === b));
-    tiles.forEach((t) => t.classList.toggle("on", b.dataset.group === "all" || t.dataset.group === b.dataset.group));
-  }));
-
-  const sign = (n) => (n > 0 ? "+" : n < 0 ? "−" : "+");
-  const format = {
-    dl: (v) => sign(v) + Math.abs(v).toFixed(3),
-    dc: (v) => sign(v) + Math.round(Math.abs(v) * 100) + "%",
-    dh: (v) => sign(v) + Math.abs(v) + "°",
+  /* ── Editor tour ── */
+  const REG = {
+    topbar: [0, 0, 1440, 52], theme_switcher: [12, 6, 226, 36], save_actions: [900, 0, 540, 52], live_and_agent: [1000, 6, 240, 36],
+    left_panel_shift: [12, 60, 272, 828], tone_pad: [24, 160, 248, 240], shift_sliders: [24, 410, 248, 240], audit_card: [12, 810, 272, 78],
+    variants_rail: [296, 60, 680, 60], stage_preview: [296, 124, 848, 384], app_tabs: [330, 458, 780, 42], colors_deck: [296, 516, 848, 372],
+    selected_color: [1156, 60, 272, 828], picker_and_fields: [1160, 150, 270, 450],
   };
-  const sliders = Object.keys(format).map((id) => document.getElementById(id));
-  const update = (input) => {
-    demo.style.setProperty("--" + input.id, input.value);
-    document.getElementById(input.id + "-out").textContent = format[input.id](+input.value);
-  };
-  sliders.forEach((input) => {
-    input.addEventListener("input", () => update(input));
-    input.addEventListener("dblclick", () => { input.value = 0; update(input); });
-  });
-  document.getElementById("reset").addEventListener("click", () => sliders.forEach((input) => { input.value = 0; update(input); }));
+  const span = (a, b) => { const x = Math.min(a[0], b[0]), y = Math.min(a[1], b[1]); return [x, y, Math.max(a[0] + a[2], b[0] + b[2]) - x, Math.max(a[1] + a[3], b[1] + b[3]) - y]; };
+  const SHIFT = span([REG.left_panel_shift[0], REG.left_panel_shift[1], REG.left_panel_shift[2], 1], REG.shift_sliders);
+  const AUDIT_OPEN = span([REG.left_panel_shift[0], REG.tone_pad[1] + REG.tone_pad[3] - 10, REG.left_panel_shift[2], 1], REG.audit_card);
 
+  const chipsHTML = (arr) => `<div class="chips">${arr.join("")}</div>`;
+  const chip = (txt) => `<span class="chip">${txt}</span>`;
+  const STOPS = [
+    { tag: "Shift", shots: [
+      { region: SHIFT, title: "Shift a whole group at once.", body: "Move All, Surfaces, Text, UI or ANSI together in OKLab. Locked colors stay put.",
+        extra: chipsHTML(["All", "Surfaces", "Text", "UI", "ANSI"].map(chip)) },
+      { region: SHIFT, scene: "wallpaper", tag: "From wallpaper", title: "Or start from the wallpaper.", body: "Click one of its dominant colors to set the selected key, or build a whole palette in one of 23 styles.",
+        extra: chipsHTML([chip("Balanced"), chip("Harmony"), chip("Mood")]) },
+    ] },
+    { tag: "Preview", shots: [
+      { region: REG.stage_preview, title: "See it in each app.", body: "A live desktop on the theme's wallpaper. Alacritty, btop, Chromium, Foot, Ghostty, Kitty, Neovim and VS Code each get a preview built from Omarchy's template." },
+      { region: REG.stage_preview, scene: "apps", tag: "Only {App}", title: "Or edit one app on its own.", body: "<strong>Only Alacritty</strong> sends every edit to that app's own overrides instead of the theme.",
+        extra: chipsHTML([`<span class="chip"><span class="toggle"></span>Only Alacritty</span>`]) },
+    ] },
+    { tag: "Colors", shots: [
+      { region: REG.colors_deck, title: "Every key, grouped.", body: "Surfaces, UI, Text and ANSI. Text colors show their contrast on the background.",
+        extra: chipsHTML([`<span class="chip"><span class="sw" style="--c: var(--c-foreground)"></span>8.7</span>`, `<span class="chip"><span class="sw" style="--c: var(--c-muted)"></span>3.0</span>`]) },
+    ] },
+    { tag: "Selected color", shots: [
+      { region: REG.picker_and_fields, title: "Tune one color precisely.", body: "A full-spectrum picker with 4.5:1 and 3:1 contrast lines, plus HEX, OKLCH and RGB fields.",
+        extra: chipsHTML([chip("RGB"), chip("HSV"), chip("OKLCH")]) },
+    ] },
+    { tag: "Variants", shots: [
+      { region: REG.variants_rail, title: "Hold a variant to compare.", body: "Pinned snapshots, wallpaper palettes and agent palettes sit beside the original, each with its drift from it as mean ΔE.",
+        extra: chipsHTML([`<span class="chip">Hold <kbd>Space</kbd></span>`, chip("ΔE 13.6")]) },
+    ] },
+    { tag: "Audit", shots: [
+      { region: REG.audit_card, title: "Audit the palette.", body: "The card counts low-contrast, too-similar and bluish colors, and Fix repairs them.",
+        extra: chipsHTML([chip("low"), chip("alike"), chip("bluish"), `<span class="chip"><span class="dot"></span>Fix</span>`]) },
+      { region: AUDIT_OPEN, scene: "audit", tag: "Audit", title: "Every miss, listed.", body: "Open it to see each low-contrast color, each close pair with its ΔE, and each bluish color." },
+    ] },
+    { tag: "Save", shots: [
+      { region: REG.save_actions, title: "Save, apply, or go live.", body: "",
+        extra: `<ul class="saves"><li><b>Save</b><span>Writes only the keys you changed, keeping comments and key order.</span></li><li><b>Save &amp; Apply</b><span>Also switches Omarchy to the theme.</span></li><li><b>Live</b><span>Applies edits to your desktop as you make them, and puts it back when you turn it off.</span></li></ul>` },
+      { region: REG.live_and_agent, tag: "Agents", title: "Agents drive the same editor.", body: "Every <code>aether</code> command talks to the running studio, so an agent's edits show up live.",
+        extra: `<div class="mini-term" aria-label="Example aether commands"><div>aether open heavy-cream</div><div>aether set accent=<i style="--c:#cc5500"></i>#cc5500</div><div>aether shift <span class="arg">--group surfaces --lightness 0.04</span></div><div>aether save <span class="arg">--backup --apply</span></div></div>` },
+    ] },
+  ];
+  const SHOTS = [];
+  STOPS.forEach((st, si) => st.shots.forEach((sh, j) => SHOTS.push({ ...sh, stop: si, sub: j, tag: sh.tag || st.tag })));
+  const N = String(STOPS.length).padStart(2, "0");
+  const capHTML = (s) => `<div class="cap-top"><span class="cap-n"><b>${String(s.stop + 1).padStart(2, "0")}</b> / ${N}</span><span class="cap-tag">${s.tag}</span></div>
+    <h3>${s.title}</h3>${s.body ? `<p>${s.body}</p>` : ""}${s.extra || ""}`;
+
+  /* static crops (reduced motion / no JS) */
+  const SCENE_SRC = { wallpaper: "img/wallpaper-tray.webp", apps: "img/app-overrides.webp", audit: "img/audit-popover.webp" };
+  document.getElementById("crops").innerHTML = SHOTS.map((s) => {
+    const [x, y, w, h] = [s.region[0] - 8, s.region[1] - 8, s.region[2] + 16, s.region[3] + 16];
+    const img = s.scene ? `<img src="${SCENE_SRC[s.scene]}" alt="" loading="lazy">`
+      : `<img class="only-light" src="img/heavy-cream.webp" alt="" loading="lazy"><img class="only-dark" src="img/infrared-snooze.webp" alt="" loading="lazy">`;
+    return `<div class="crop-item"><div class="crop" style="--x:${x};--y:${y};--w:${w};--h:${h}">${img}</div><article class="cap">${capHTML(s)}</article></div>`;
+  }).join("");
+
+  const tour = document.getElementById("tour");
+  const stage = document.getElementById("stage");
+  const cam = document.getElementById("cam");
+  const spot = document.getElementById("spot");
+  const [spT, spB, spL, spR] = spot.querySelectorAll("i");
+  const vf = document.getElementById("vf");
+  const vfc = vf.querySelectorAll("b");
+  const hud = document.getElementById("hud");
+  const hudLabel = document.getElementById("hud-label");
+  const hudSegs = document.getElementById("hud-segs");
+  hudSegs.innerHTML = STOPS.map(() => "<span></span>").join("");
+  const segs = hudSegs.querySelectorAll("span");
+  const capsEl = document.getElementById("caps");
+  capsEl.innerHTML = SHOTS.map((s) => `<article class="cap">${capHTML(s)}</article>`).join("");
+  const caps = [...capsEl.children];
+  const overlays = [...cam.querySelectorAll(".ov")];
+
+  const FW = 2880, FH = 1800, PX = 2; // camera units = screenshot pixels
+  let W = 0, H = 0, KF = [], SEG = [], total = 0;
+
+  function layout() {
+    W = stage.clientWidth; H = stage.clientHeight;
+    const wide = W >= 1180;
+    const m = wide ? Math.max(40, W * 0.045) : 16;
+    const capW = wide ? Math.min(380, Math.max(320, W * 0.27)) : Math.min(W - 2 * m, 520);
+    const s0 = Math.min((W - 2 * m) / FW, (H - (wide ? 150 : 120)) / FH);
+    // phones: the zoomed-out frame sits near the top instead of floating mid-screen
+    const p0 = W < 700 ? Math.min(H / 2, 40 + (s0 * FH) / 2) : H / 2 - (wide ? 10 : 0);
+    const ov = { kind: "ov", s: s0, F: [FW / 2, FH / 2], P: [W / 2, p0], R: [0, 0, FW, FH], dim: 0, scene: null };
+    KF = [ov];
+    SHOTS.forEach((sh, i) => {
+      const R = sh.region.map((v) => v * PX);
+      const cx = R[0] + R[2] / 2;
+      const cap = caps[i];
+      cap.style.setProperty("--cw", capW + "px");
+      const capH = cap.offsetHeight;
+      const aspect = R[2] / R[3];
+      let below = !wide || aspect > 5;
+      let s, P, capX, capY, dir;
+      const maxS = 1.08;
+      if (!below) {
+        const right = cx < FW / 2; // caption sits opposite the region
+        const boxW = W - capW - m * 3;
+        const boxH = H - 2 * Math.max(m, 72);
+        s = Math.min((boxW * 0.94) / R[2], (boxH * 0.94) / R[3], maxS);
+        const boxX = right ? m : m * 2 + capW;
+        P = [boxX + boxW / 2, H / 2 - 8];
+        const rx = P[0] - (s * R[2]) / 2, rw = s * R[2];
+        capX = right ? Math.min(W - m - capW, rx + rw + Math.max(m, 48)) : Math.max(m, rx - capW - Math.max(m, 48));
+        capY = Math.min(H - capH - 72, Math.max(m, H / 2 - capH / 2 - 8));
+        dir = [right ? 1 : -1, 0];
+      } else {
+        const top = wide ? 96 : 64, gap = wide ? 36 : 20, bottom = wide ? 90 : 72;
+        const boxW = W - 2 * m - (wide ? 0 : 0);
+        const boxH = Math.max(140, H - top - gap - capH - bottom);
+        s = Math.min((boxW * (wide ? 0.86 : W < 700 ? 1 : 0.9)) / R[2], boxH / R[3], maxS);
+        const rh = s * R[3];
+        const blockH = rh + gap + capH;
+        const y0 = Math.max(top, (H - bottom + 24 - blockH) / 2);
+        P = [W / 2, y0 + rh / 2];
+        capX = (W - capW) / 2; capY = y0 + rh + gap;
+        dir = [0, 1];
+      }
+      cap.style.left = capX + "px"; cap.style.top = capY + "px";
+      KF.push({ kind: "shot", i, stop: sh.stop, sub: sh.sub, s, F: [R[0] + R[2] / 2, R[1] + R[3] / 2], P, R, dim: 1, scene: sh.scene || null, dir });
+    });
+    KF.push({ ...ov });
+    // timeline (in px of scroll)
+    SEG = []; total = 0;
+    KF.forEach((kf, i) => {
+      const hold = kf.kind === "ov" ? (i === 0 ? 0.25 : 0.45) : 0.55;
+      SEG.push({ type: "hold", i, len: hold * H, start: total }); total += hold * H;
+      if (i < KF.length - 1) {
+        const nx = KF[i + 1];
+        const same = kf.kind === "shot" && nx.kind === "shot" && kf.stop === nx.stop;
+        const len = (same ? 0.6 : 0.95) * H;
+        SEG.push({ type: "move", i, same, len, start: total }); total += len;
+      }
+    });
+    tour.style.height = total + H + "px";
+    target = current = clampP(-tour.getBoundingClientRect().top);
+    render(current);
+  }
+
+  const lerp = (a, b, t) => a + (b - a) * t;
+  const sm = (a, b, x) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
+  const clampP = (p) => Math.min(total, Math.max(0, p));
+
+  function sceneOpacity(kf, name) { return kf.scene === name ? 1 : 0; }
+
+  function render(p) {
+    let seg = SEG[SEG.length - 1];
+    for (const sg of SEG) { if (p < sg.start + sg.len) { seg = sg; break; } }
+    const t = Math.min(1, Math.max(0, (p - seg.start) / seg.len));
+    const A = KF[seg.i], B = seg.type === "move" ? KF[seg.i + 1] : A;
+    const e = seg.type === "move" ? ease(t) : 0;
+    const withOv = A.kind === "ov" || B.kind === "ov";
+    const pull = seg.type === "move" && !withOv ? (seg.same ? 0.04 : 0.2) : 0;
+    const s = Math.exp(lerp(Math.log(A.s), Math.log(B.s), e)) * (1 - pull * Math.sin(Math.PI * e));
+    const F = [lerp(A.F[0], B.F[0], e), lerp(A.F[1], B.F[1], e)];
+    const P = [lerp(A.P[0], B.P[0], e), lerp(A.P[1], B.P[1], e)];
+    const tx = P[0] - s * F[0], ty = P[1] - s * F[1];
+    cam.style.transform = `translate3d(${tx.toFixed(2)}px, ${ty.toFixed(2)}px, 0) scale(${s.toFixed(5)})`;
+
+    // spotlight follows the (interpolated) region
+    const R = A.R.map((v, j) => lerp(v, B.R[j], e));
+    const pad = 10;
+    const x0 = tx + s * R[0] - pad, y0 = ty + s * R[1] - pad, x1 = tx + s * (R[0] + R[2]) + pad, y1 = ty + s * (R[1] + R[3]) + pad;
+    let dim = lerp(A.dim, B.dim, e);
+    if (seg.type === "move" && !seg.same && !withOv) dim *= 1 - 0.92 * Math.sin(Math.PI * e);
+    spot.style.opacity = (dim * 0.84).toFixed(3);
+    if (dim > 0.001) {
+      spT.style.transform = `translate3d(0, ${(y0 - 2 * H).toFixed(1)}px, 0)`;
+      spB.style.transform = `translate3d(0, ${y1.toFixed(1)}px, 0)`;
+      spL.style.transform = `translate3d(${(x0 - 2 * W).toFixed(1)}px, 0, 0)`;
+      spR.style.transform = `translate3d(${x1.toFixed(1)}px, 0, 0)`;
+      const o = 4;
+      vfc[0].style.transform = `translate3d(${x0 - o}px, ${y0 - o}px, 0)`;
+      vfc[1].style.transform = `translate3d(${x1 - 18 + o}px, ${y0 - o}px, 0)`;
+      vfc[2].style.transform = `translate3d(${x0 - o}px, ${y1 - 18 + o}px, 0)`;
+      vfc[3].style.transform = `translate3d(${x1 - 18 + o}px, ${y1 - 18 + o}px, 0)`;
+    }
+    vf.style.opacity = (seg.type === "hold" ? A.dim : Math.max(A.dim * (1 - sm(0, 0.3, t)), B.dim * sm(0.7, 1, t))).toFixed(3);
+
+    // scene crossfades
+    overlays.forEach((img) => {
+      const n = img.dataset.scene;
+      const o = lerp(sceneOpacity(A, n), sceneOpacity(B, n), sm(0.15, 0.85, t * (seg.type === "move" ? 1 : 0)));
+      img.style.opacity = o.toFixed(3);
+    });
+
+    // captions
+    caps.forEach((cap, ci) => {
+      let v = 0;
+      const kfi = ci + 1;
+      if (seg.type === "hold" && seg.i === kfi) v = 1;
+      else if (seg.type === "move" && seg.i === kfi) v = 1 - sm(0, seg.same ? 0.45 : 0.32, t);
+      else if (seg.type === "move" && seg.i + 1 === kfi) v = sm(seg.same ? 0.55 : 0.7, 1, t);
+      const kf = KF[kfi];
+      const off = (1 - v) * 32;
+      cap.style.opacity = v.toFixed(3);
+      cap.style.transform = `translate3d(${(kf.dir[0] * off).toFixed(1)}px, ${(kf.dir[1] * off).toFixed(1)}px, 0)`;
+      const vis = v > 0.001 ? "visible" : "hidden";
+      if (cap.style.visibility !== vis) cap.style.visibility = vis;
+    });
+
+    // hud
+    const cur = seg.type === "hold" ? A : (t < 0.5 ? A : B);
+    const hv = Math.min(1, Math.max(0, p / (0.25 * H) - 0.2)) * Math.min(1, Math.max(0, (total - p) / (0.45 * H)));
+    hud.style.opacity = hv.toFixed(3);
+    const stopIdx = cur.kind === "shot" ? cur.stop : (p > total / 2 ? STOPS.length : -1);
+    const label = cur.kind === "shot" ? `<b>${String(cur.stop + 1).padStart(2, "0")}</b>${SHOTS[cur.i].tag}` : (p > total / 2 ? "<b>✓</b>That's the studio" : "<b>00</b>Overview");
+    if (hudLabel.innerHTML !== label) hudLabel.innerHTML = label;
+    // per-stop fill
+    const prog = p / total;
+    segs.forEach((sg, si) => {
+      const shotsOf = KF.map((kf, idx) => (kf.kind === "shot" && kf.stop === si ? idx : -1)).filter((x) => x >= 0);
+      const startP = SEG.find((x) => x.type === "hold" && x.i === shotsOf[0]).start;
+      const last = SEG.find((x) => x.type === "hold" && x.i === shotsOf[shotsOf.length - 1]);
+      const endP = last.start + last.len;
+      const f = Math.min(1, Math.max(0, (p - startP) / Math.max(1, endP - startP)));
+      sg.style.setProperty("--p", si < stopIdx ? 1 : f.toFixed(3));
+    });
+  }
+
+
+  let target = 0, current = 0, running = false, tourOn = false;
+  function tick() {
+    target = clampP(-tour.getBoundingClientRect().top);
+    current += (target - current) * 0.2;
+    if (Math.abs(target - current) < 0.3) current = target;
+    render(current);
+    if (tourOn || current !== target) requestAnimationFrame(tick); else running = false;
+  }
+  function wake() { if (!running && !reduce.matches) { running = true; requestAnimationFrame(tick); } }
+  new IntersectionObserver(([e]) => { tourOn = e.isIntersecting; if (tourOn) wake(); }, { rootMargin: "50% 0px" }).observe(tour);
+  addEventListener("scroll", wake, { passive: true });
+
+  let rz = 0;
+  function onResize() { cancelAnimationFrame(rz); rz = requestAnimationFrame(() => { sizeField(); if (!reduce.matches) layout(); }); }
+  addEventListener("resize", onResize);
+  reduce.addEventListener("change", () => { onResize(); applyTheme(k, true); });
+
+  /* ── Install copy ── */
   const copy = document.getElementById("copy");
   copy.addEventListener("click", async () => {
     const text = [...document.querySelectorAll("#install-cmd div")].map((d) => d.textContent).join("\n");
@@ -490,6 +995,15 @@
     catch (e) { copy.textContent = "Select and copy"; }
     setTimeout(() => (copy.textContent = "Copy"), 1600);
   });
+
+  /* ── start ── */
+  applyTheme(html.dataset.theme === "dark" ? 1 : 0, true);
+  sizeField();
+  if (!reduce.matches) layout();
+  if (document.fonts) document.fonts.ready.then(onResize);
+  draw(performance.now());
+  requestAnimationFrame(heroLoop);
+})();
 </script>
 </body>
 </html>
