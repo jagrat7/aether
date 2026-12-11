@@ -45,6 +45,22 @@ const INSTRUMENTS: &[Entry] = &[
     ("Cancel drag", &["Esc"]),
 ];
 
+/// The stage desktop's Omarchy bindings, Alt standing in for Super.
+const DESKTOP: &[Entry] = &[
+    ("Terminal", &["Alt", "Enter"]),
+    ("Browser", &["Alt", "Shift", "B"]),
+    ("Editor", &["Alt", "Shift", "N"]),
+    ("Activity", &["Alt", "Shift", "T"]),
+    ("Omarchy menu", &["Alt", "Space"]),
+    ("Close window", &["Alt", "W"]),
+    ("Float / tile", &["Alt", "T"]),
+    ("Fullscreen", &["Alt", "F"]),
+    ("Toggle split", &["Alt", "J"]),
+    ("Workspace", &["Alt", "1–5"]),
+    ("Move window", &["Alt", "Shift", "1–5"]),
+    ("Focus", &["Alt", "←↑→↓"]),
+];
+
 fn column(v: &V, k: &Kit, title: &'static str, entries: &[Entry], w: f32) -> El {
     let st = &v.st;
     let mut c = col().w(w).gap(0.0).child(section_title(title, st).mb(6.0));
@@ -67,8 +83,8 @@ pub fn build(v: &V, k: &Kit, layer: &mut Vec<El>) {
         return;
     }
     let st = &v.st;
-    let card_w = 720.0;
-    let col_w = (card_w - 48.0 - 2.0 * 24.0) / 3.0;
+    let card_w = 900.0;
+    let col_w = (card_w - 48.0 - 3.0 * 24.0) / 4.0;
     let close = |s: &mut State, tx: &mut Tx| {
         tx.motion(motion::SNAP);
         s.ui.open = None;
@@ -103,7 +119,8 @@ pub fn build(v: &V, k: &Kit, layer: &mut Vec<El>) {
                 .gap(24.0)
                 .child(column(v, k, "General", GENERAL, col_w))
                 .child(column(v, k, "Canvas", CANVAS, col_w))
-                .child(column(v, k, "Instruments", INSTRUMENTS, col_w)),
+                .child(column(v, k, "Instruments", INSTRUMENTS, col_w))
+                .child(column(v, k, "Desktop", DESKTOP, col_w)),
         )
         .transition(rune::Transition::scale(0.96))
         .motion(motion::SETTLE);

@@ -263,8 +263,39 @@ fn one_dock_flips_to_color_on_a_swatch() {
     assert_eq!((rt.state.ui.tool, rt.state.ui.group), (Tool::Shift, Group::Ansi));
 }
 
+fn alt(key: Key, shift: bool) -> KeyEvent {
+    KeyEvent { key, mods: Mods { alt: true, shift, ..Mods::default() } }
+}
+
+fn tap(rt: &mut Runtime<State>, ev: KeyEvent) {
+    rt.key(ev.clone());
+    rt.key_up(ev);
+    rt.frame(DT);
+}
+
 fn desk_apps(rt: &Runtime<State>) -> Vec<crate::desk::App> {
     rt.state.ui.desk.shown().map(|w| w.app).collect()
+}
+
+#[test]
+fn alt_chords_open_tile_and_close_apps_like_super_on_omarchy() {
+    use crate::desk::App;
+    let mut rt = runtime(SIZE);
+    tap(&mut rt, alt(Key::Text("B".into()), true));
+    settle(&mut rt);
+    assert_eq!(desk_apps(&rt), [App::Terminal, App::Editor, App::Activity, App::Browser]);
+    let browser = rt.state.ui.desk.focused().unwrap();
+    rect(&rt, &format!("desk/win/{browser}"));
+    tap(&mut rt, alt(Key::Text("f".into()), false));
+    assert_eq!(rt.state.ui.desk.full, Some(browser));
+    tap(&mut rt, alt(Key::Text("w".into()), false));
+    settle(&mut rt);
+    assert_eq!(desk_apps(&rt), [App::Terminal, App::Editor, App::Activity]);
+    tap(&mut rt, alt(Key::Text("4".into()), false));
+    tap(&mut rt, alt(Key::Enter, false));
+    settle(&mut rt);
+    assert_eq!(rt.state.ui.desk.ws, 4);
+    assert_eq!(desk_apps(&rt), [App::Terminal]);
 }
 
 #[test]
@@ -316,5 +347,28 @@ fn workspace_buttons_switch_and_popups_close_on_the_scrim() {
     rect(&rt, "desk/popup/audio");
     rt.click("desk/scrim");
     settle(&mut rt);
+    assert_eq!(rt.state.ui.desk.popup, None);
+}
+
+#[test]
+fn menu_keys_walk_the_rows_back_out_and_unlock() {
+    use crate::desk::{Page, Popup};
+    let plain = |key| KeyEvent { key, mods: Mods::default() };
+    let mut rt = runtime(SIZE);
+    tap(&mut rt, alt(Key::Escape, false));
+    settle(&mut rt);
+    assert_eq!(rt.state.ui.desk.popup, Some(Popup::Menu(Page::System)));
+    tap(&mut rt, plain(Key::Down));
+    tap(&mut rt, plain(Key::Down));
+    tap(&mut rt, plain(Key::Enter));
+    settle(&mut rt);
+    assert!(rt.state.ui.desk.locked);
+    tap(&mut rt, plain(Key::Enter));
+    assert!(!rt.state.ui.desk.locked);
+    rt.click("desk/bar/power");
+    settle(&mut rt);
+    tap(&mut rt, plain(Key::Escape));
+    assert_eq!(rt.state.ui.desk.popup, Some(Popup::Menu(Page::Root)));
+    tap(&mut rt, plain(Key::Escape));
     assert_eq!(rt.state.ui.desk.popup, None);
 }
