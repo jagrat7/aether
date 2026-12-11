@@ -1,20 +1,14 @@
 use std::time::Duration;
 
-use aether_core::omarchy::{BarLook, ShellColor};
-use rune::{Color, Cursor, El, SurfaceFit, TextStyle, Tx, col, el, row, text};
+use rune::{Color, Cursor, El, TextStyle, Tx, col, el, row, text};
 
 use crate::{
     actions,
-    assets::{ICON_BLUETOOTH, ICON_OMARCHY, ICON_POWER, ICON_SUN, ICON_VOLUME, ICON_WIFI},
     bus::Bus,
-    color_math::{color, get},
+    color_math::get,
     motion,
-    preview_data::{
-        BTOP_METERS, BTOP_PROCS, CodeRow, DESKTOP_CODE_ROWS, DESKTOP_CURSOR_ROW,
-        DESKTOP_TERMINAL_ROWS, GitSign, Role, Seg, TermRow, cpu_bars,
-    },
+    preview_data::{BTOP_METERS, BTOP_PROCS, CodeRow, GitSign, Role, Seg, TermRow, cpu_bars},
     state::State,
-    sync,
     tokens::mock_mono,
 };
 
@@ -288,169 +282,4 @@ pub fn btop(v: &V, m: &Mock, [w, h]: [f32; 2]) -> El {
         );
     }
     surface(v, "background").w_full().h_full().child(body.child(procs))
-}
-
-/// A shell color as it paints right now: literals as written, palette keys from the edited theme.
-fn shell_static(v: &V, c: &ShellColor) -> Color {
-    match c {
-        ShellColor::Key(k) => color(get(&v.s.snap.colors, k)),
-        ShellColor::Hex { hex, alpha } => color(hex).alpha(*alpha),
-    }
-}
-
-/// Paints `c` as `e`'s fill: palette keys ride the live bus and stay clickable; literals the theme
-/// wrote into its `shell.toml` stay put while the palette changes, as they do on the desktop.
-fn shell_fill(v: &V, e: El, c: &ShellColor, alpha: f32) -> El {
-    match c {
-        ShellColor::Key(k) => {
-            let key = crate::bus::canonical(k).unwrap_or("background");
-            link(e.live_fill(v.s.bus.app_key(key).smooth(motion::COLOR)).opacity(alpha), key)
-        }
-        ShellColor::Hex { .. } => e.fill(shell_static(v, c).alpha(shell_static(v, c).a * alpha)),
-    }
-}
-
-fn shell_ink(v: &V, e: El, c: &ShellColor) -> El {
-    match c {
-        ShellColor::Key(k) => {
-            let key = crate::bus::canonical(k).unwrap_or("foreground");
-            link(e.live_text_color(v.s.bus.app_key(key).smooth(motion::COLOR)), key)
-        }
-        ShellColor::Hex { .. } => e.color(shell_static(v, c)),
-    }
-}
-
-/// A Hyprland window: the border (solid or the active gradient), `rounding` corners and the
-/// `decoration.shadow` glow when the theme turns it on.
-fn window(v: &V, body: El, active: bool, frame_w: f32, round: f32, shadow: Option<(f32, Color)>) -> El {
-    let frame = el().padding(frame_w).radius(round).clip_rounded(round);
-    let frame = if active {
-        let (angle, stops) = sync::border_stops(v.s, &v.s.snap.colors);
-        if stops.len() > 1 {
-            let n = (stops.len() - 1) as f32;
-            let grad: Vec<(f32, Color)> = stops.iter().enumerate().map(|(i, h)| (i as f32 / n, color(h))).collect();
-            frame.linear_gradient((90.0 - angle).to_radians(), grad)
-        } else {
-            frame.live_fill(v.s.bus.border[0].smooth(motion::COLOR))
-        }
-    } else {
-        frame.live_fill(v.s.bus.inactive_border.smooth(motion::COLOR))
-    };
-    let frame = match shadow {
-        Some((blur, c)) if c.a > 0.0 && blur > 0.0 => frame.box_shadow(rune::Shadow { blur, color: c, ..Default::default() }),
-        _ => frame,
-    };
-    let inner = (round - frame_w).max(0.0);
-    frame.child(el().w_full().h_full().radius(inner).clip_rounded(inner).child(body))
-}
-
-/// Omarchy 4's Quattro bar in its stock layout: the menu mark and workspaces on the left, the
-/// clock and weather in the middle, status widgets on the right. Colors come from the theme's
-/// `shell.toml` `[bar]` when it ships one, else from the palette like the generated file.
-fn quattro_bar(v: &V, bar: &BarLook, h: f32) -> El {
-    let size = (h * 0.42).round().max(4.0);
-    let m = Mock::tiny(size, h);
-    let ink = |e: El| shell_ink(v, e, &bar.text);
-    let label = |t: &str| ink(text(t.to_owned()).font(m.font));
-    let glyph = (size * 1.15).round();
-    let mut left = row().gap(m.cell * 2.2).items_center().child(ink(rune::icon(&ICON_OMARCHY, glyph)));
-    let mut spaces = row().gap(m.cell * 1.6).items_center();
-    for i in 1..=5 {
-        spaces = spaces.child(if i == 1 {
-            // The shown workspace wears its layout glyph (dwindle's square) instead of its number.
-            shell_fill(v, el().size(size * 0.62, size * 0.62).radius(1.0), &bar.text, 1.0)
-        } else {
-            label(&i.to_string()).opacity(if i <= 3 { 1.0 } else { 0.5 })
-        });
-    }
-    left = left.child(spaces);
-    let center = row()
-        .gap(m.cell * 2.0)
-        .items_center()
-        .child(label("Thursday 14:32"))
-        .child(row().gap(m.cell * 0.6).items_center().child(ink(rune::icon(&ICON_SUN, glyph))).child(label("16°")));
-    let mut status = row().gap(m.cell * 1.8).items_center();
-    for icon in [&ICON_BLUETOOTH, &ICON_VOLUME, &ICON_WIFI, &ICON_POWER] {
-        status = status.child(ink(rune::icon(icon, glyph)));
-    }
-    let fill = shell_fill(v, el().pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0)), &bar.background, bar.background_alpha);
-    el().h(h)
-        .w_full()
-        .child(fill)
-        .child(
-            row()
-                .pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
-                .px(m.cell * 2.0)
-                .items_center()
-                .child(row().w(0.0).grow(1.0).child(left))
-                .child(center)
-                .child(row().w(0.0).grow(1.0).justify_end().child(status)),
-        )
-}
-
-pub fn desktop(v: &V, [w, h]: [f32; 2], hero: bool) -> El {
-    let s = v.s;
-    let look = &s.snap.desktop;
-    // Desktop pixels to preview points: the hero shows a 26 px bar about 26 points tall.
-    let px = if hero { (w / 602.0).max(0.8) } else { 0.54 };
-    let k = w / 602.0;
-    let bar_h = (look.bar.height * px).round();
-    let outer = look.gaps_out * px;
-    let inner = 2.0 * look.gaps_in * px;
-    let border = if look.border_size > 0.0 { (look.border_size * px).round().max(1.0) } else { 0.0 };
-    let round = look.rounding * px;
-    let m = if hero { Mock::tiny(8.5 * k.max(0.85), 11.5 * k.max(0.85)) } else { Mock::tiny(4.6, 6.2) };
-    let bm = if hero { Mock::tiny(10.0 * k.max(0.85), bar_h) } else { Mock::tiny(6.5, bar_h) };
-    let shadow = |active: bool| {
-        look.shadow.as_ref().map(|sh| {
-            let c = if active { &sh.color } else { sh.color_inactive.as_ref().unwrap_or(&sh.color) };
-            (sh.range * px * 2.0, shell_static(v, c))
-        })
-    };
-
-    let wall = match s.images.walls.get(&s.snap.active_wallpaper) {
-        Some(px) => el().pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0)).pixels_fit(px, SurfaceFit::Fill),
-        None => el().pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0)).live_fill(s.bus.app_key("darker_background").smooth(motion::COLOR)),
-    };
-
-    let tiled_w = w - 2.0 * outer;
-    let tiled_h = h - bar_h - 2.0 * outer;
-    let left_w = ((tiled_w - inner) * 0.52).floor();
-    let right_w = tiled_w - inner - left_w;
-    let top_h = ((tiled_h - inner) * 0.58).floor();
-    let bottom_h = tiled_h - inner - top_h;
-
-    let term = window(v, terminal(v, DESKTOP_TERMINAL_ROWS, &m, tiled_h - 2.0 * border), true, border, round, shadow(true)).size(left_w, tiled_h);
-    let nvim = window(v, neovim(v, DESKTOP_CODE_ROWS, DESKTOP_CURSOR_ROW, &m, top_h - 2.0 * border), false, border, round, shadow(false)).size(right_w, top_h);
-    let top = window(v, btop(v, &m, [right_w, bottom_h - 2.0 * border]), false, border, round, shadow(false)).size(right_w, bottom_h);
-
-    let tiles = row()
-        .absolute(outer, bar_h + outer)
-        .gap(inner)
-        .child(term)
-        .child(col().gap(inner).child(nvim).child(top));
-
-    let mut d = el()
-        .key(if hero { "stage/desktop/body" } else { "stage/desktop/mini" })
-        .size(w, h)
-        .clip_rounded(0.0)
-        .child(wall)
-        .child(quattro_bar(v, &look.bar, bar_h))
-        .child(tiles);
-    if hero {
-        let note = link(
-            el().live_fill(s.bus.app_key("background").smooth(motion::COLOR))
-                .border(2.0, Color::TRANSPARENT)
-                .live_border(s.bus.app_key("accent").smooth(motion::COLOR))
-                .absolute(w - outer - 10.0 * k - 210.0 * k, bar_h + outer + 10.0 * k)
-                .size(210.0 * k, 36.0 * k)
-                .radius(round)
-                .px(10.0)
-                .center_y()
-                .child(run(v, "Theme applied", Some(Role::Fg), &bm, false, false)),
-            "accent",
-        );
-        d = d.child(note);
-    }
-    d
 }
