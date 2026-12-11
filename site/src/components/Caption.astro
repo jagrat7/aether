@@ -1,0 +1,92 @@
+---
+import { render, type CollectionEntry } from "astro:content";
+
+interface Props {
+  entry: CollectionEntry<"tour">;
+  stop: number;
+  stops: number;
+  tag: string;
+  /** In the static fallback list rather than floating over the stage. */
+  inline?: boolean;
+}
+
+const { entry, stop, stops, tag, inline = false } = Astro.props;
+const { Content } = await render(entry);
+const pad = (n: number) => String(n).padStart(2, "0");
+---
+
+<article class:list={["cap", { inline }]}>
+  <div class="cap-top">
+    <span class="cap-n"><b>{pad(stop + 1)}</b> / {pad(stops)}</span>
+    <span class="cap-tag">{tag}</span>
+  </div>
+  <h3>{entry.data.title}</h3>
+  <div class="cap-body"><Content /></div>
+  {entry.data.chips.length > 0 && (
+    <div class="chips">
+      {entry.data.chips.map((chip) =>
+        typeof chip === "string" ? (
+          <span class="chip">{chip}</span>
+        ) : (
+          <span class="chip">
+            {chip.dot && <span class="dot"></span>}
+            {chip.toggle && <span class="toggle"></span>}
+            {chip.swatch && <span class="sw" style={`--c: var(--c-${chip.swatch})`}></span>}
+            {chip.label}
+            {chip.kbd && <kbd>{chip.kbd}</kbd>}
+          </span>
+        ),
+      )}
+    </div>
+  )}
+</article>
+
+<style>
+  .cap {
+    position: absolute; left: 0; top: 0; width: var(--cw, 360px);
+    background: color-mix(in oklab, var(--surface) 92%, transparent);
+    backdrop-filter: blur(16px) saturate(1.2); -webkit-backdrop-filter: blur(16px) saturate(1.2);
+    border: 1px solid var(--line); border-radius: 18px; box-shadow: var(--shadow);
+    padding: 20px 22px 22px; opacity: 0; visibility: hidden; will-change: transform, opacity;
+  }
+  .cap.inline { position: static; opacity: 1; visibility: visible; width: auto; backdrop-filter: none; -webkit-backdrop-filter: none; will-change: auto; }
+
+  .cap-top { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 14px; }
+  .cap-n { font: 500 12px/1 var(--mono); color: var(--text-3); letter-spacing: .04em; }
+  .cap-n b { color: var(--accent); font-weight: 500; }
+  .cap-tag { font: 500 11px/1 var(--mono); letter-spacing: .08em; text-transform: uppercase; color: var(--text-3); }
+  h3 { color: var(--text); font-size: 24px; line-height: 1.12; letter-spacing: -0.025em; }
+
+  /* Markdown body: rendered by the content layer, so its elements carry no scope. */
+  .cap-body :global(p) { margin-top: 10px; color: var(--text-3); font-size: 15.5px; line-height: 1.5; }
+  .cap-body :global(strong) { color: var(--text); font-weight: 500; }
+  .cap-body :global(ul) { list-style: none; margin: 14px 0 0; padding: 0; display: grid; gap: 10px; }
+  .cap-body :global(li) { display: grid; grid-template-columns: 104px 1fr; gap: 10px; font-size: 14.5px; line-height: 1.4; color: var(--text-3); }
+  .cap-body :global(.mini-term) {
+    margin-top: 14px; padding: 12px 14px; border-radius: 12px; background: var(--bg); border: 1px solid var(--line);
+    font: 400 12px/1.85 var(--mono); color: var(--text-2); overflow-x: auto; white-space: nowrap;
+  }
+  .cap-body :global(.mini-term div::before) { content: "$ "; color: var(--text-3); }
+  .cap-body :global(.mini-term .arg) { color: var(--text-3); }
+  .cap-body :global(.mini-term i) { display: inline-block; width: .8em; height: .8em; border-radius: 2px; vertical-align: -1px; margin-right: 5px; background: var(--c); }
+
+  .chips { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 16px; }
+  .chip {
+    display: inline-flex; align-items: center; gap: 7px; height: 28px; padding: 0 10px; border-radius: 8px;
+    font: 500 12px/1 var(--mono); color: var(--text-2); background: var(--bg); border: 1px solid var(--line);
+  }
+  .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--accent); }
+  .sw { width: 10px; height: 10px; border-radius: 3px; background: var(--c); box-shadow: inset 0 0 0 1px var(--line); }
+  .toggle { width: 26px; height: 15px; border-radius: 99px; background: var(--text); position: relative; }
+  .toggle::after { content: ""; position: absolute; right: 2px; top: 2px; width: 11px; height: 11px; border-radius: 50%; background: var(--bg); }
+
+  @media (max-width: 640px) {
+    .cap { padding: 16px 18px 18px; border-radius: 16px; }
+    h3 { font-size: 20px; }
+    .cap-body :global(p) { font-size: 14.5px; margin-top: 6px; }
+    .chips { margin-top: 12px; }
+    .cap-body :global(ul) { gap: 6px; margin-top: 10px; }
+    .cap-body :global(li) { grid-template-columns: 1fr; gap: 0; font-size: 14px; }
+    .cap-body :global(.mini-term) { font-size: 11px; }
+  }
+</style>

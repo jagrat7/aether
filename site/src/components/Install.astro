@@ -1,0 +1,54 @@
+---
+import { REPO } from "../lib/site";
+
+const commands = [`git clone ${REPO}.git`, "cd aether", "make build", "make install"];
+---
+
+<section class="install" id="install">
+  <div>
+    <div class="kicker">Install</div>
+    <h2>Build it, then open a theme.</h2>
+    <p>Needs Omarchy 4.5 or later, a Vulkan-capable GPU and a stable Rust toolchain.</p>
+  </div>
+  <div class="term" id="install-cmd">
+    <button type="button" class="copy-btn" id="copy" data-text={commands.join("\n")}>Copy</button>
+    {commands.map((c) => <div>{c}</div>)}
+  </div>
+</section>
+
+<script>
+  const copy = document.getElementById("copy")!;
+  copy.addEventListener("click", async () => {
+    try {
+      await navigator.clipboard.writeText(copy.dataset.text!);
+      copy.textContent = "Copied";
+    } catch {
+      copy.textContent = "Select and copy";
+    }
+    setTimeout(() => (copy.textContent = "Copy"), 1600);
+  });
+</script>
+
+<style>
+  .install { padding: clamp(96px, 16vh, 180px) var(--gutter) clamp(80px, 12vh, 140px); max-width: 1240px; margin: 0 auto; display: grid; grid-template-columns: 1fr 1fr; gap: 32px 64px; align-items: center; }
+  h2 { color: var(--text); font-size: clamp(36px, 5vw, 72px); line-height: 1; letter-spacing: -0.045em; }
+  p { margin-top: 16px; color: var(--text-3); max-width: 420px; }
+  .term { position: relative; background: var(--surface); border: 1px solid var(--line); border-radius: 18px; padding: 22px 104px 22px 24px; font: 400 14.5px/1.95 var(--mono); color: var(--text-2); box-shadow: var(--shadow); overflow-wrap: anywhere; }
+  .term div { padding-left: 2ch; text-indent: -2ch; }
+  .term div::before { content: "$ "; color: var(--text-3); }
+  .copy-btn {
+    position: absolute; top: 12px; right: 12px; min-height: 44px; padding: 0 16px; border-radius: 10px;
+    background: var(--bg); border: 1px solid var(--line); color: var(--text); font: 500 14px/1 var(--sans); cursor: pointer;
+  }
+  .copy-btn:active { transform: scale(.97); }
+  /* Copying needs JS. */
+  :global(html:not(.js)) .copy-btn { display: none; }
+
+  @media (max-width: 900px) {
+    .install { grid-template-columns: 1fr; }
+  }
+  @media (max-width: 640px) {
+    .term { padding: 64px 16px 16px; font-size: 12.5px; line-height: 1.8; }
+    :global(html:not(.js)) .term { padding-top: 16px; }
+  }
+</style>

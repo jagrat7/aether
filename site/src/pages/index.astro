@@ -1,0 +1,22 @@
+---
+import { getCollection } from "astro:content";
+import Base from "../layouts/Base.astro";
+import Hero from "../components/Hero.astro";
+import Tour from "../components/Tour.astro";
+import Install from "../components/Install.astro";
+import Footer from "../components/Footer.astro";
+
+const themes = (await getCollection("themes")).map((t) => t.data).sort((a, b) => a.order - b.order);
+---
+
+<Base
+  title="Aether"
+  description="A theme studio for Omarchy. Tune any theme's colors on a live desktop and in each app, and save straight back to colors.toml."
+>
+  <Hero themes={themes} />
+  <main>
+    <Tour />
+    <Install />
+  </main>
+  <Footer />
+</Base>
