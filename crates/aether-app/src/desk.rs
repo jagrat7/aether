@@ -100,6 +100,75 @@ pub struct Desk {
     pub grab: Option<(u32, [f32; 2])>,
     /// The window each workspace had focused when it was left, which Hyprland returns to.
     left_focus: [Option<u32>; WORKSPACES as usize + 1],
+    /// btop samples taken since launch; each scrolls its graph one bar.
+    pub tick: u32,
+    tick_due: f64,
+    /// The wall clock the bar and calendar read; `None` shows the sample day (headless scenes).
+    pub now: Option<Day>,
+    clock_due: f64,
+}
+
+/// A day and minute on the wall clock.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Day {
+    pub year: i32,
+    pub month: u32,
+    pub day: u32,
+    pub hour: u32,
+    pub minute: u32,
+}
+
+/// The day the stage showed before it had a clock: Thursday 10 December 2026, 14:32.
+pub const SAMPLE_DAY: Day = Day { year: 2026, month: 12, day: 10, hour: 14, minute: 32 };
+
+pub const WEEKDAYS: [&str; 7] = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"];
+pub const MONTHS: [&str; 12] =
+    ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
+
+/// Days since 1970-01-01 (Howard Hinnant's `days_from_civil`).
+fn days_from_civil(y: i32, m: u32, d: u32) -> i64 {
+    let y = i64::from(y) - i64::from(m <= 2);
+    let era = y.div_euclid(400);
+    let yoe = y - era * 400;
+    let m = i64::from(m);
+    let doy = (153 * (if m > 2 { m - 3 } else { m + 9 }) + 2) / 5 + i64::from(d) - 1;
+    let doe = yoe * 365 + yoe / 4 - yoe / 100 + doy;
+    era * 146_097 + doe - 719_468
+}
+
+impl Day {
+    /// 0 for Monday through 6 for Sunday.
+    pub fn weekday(self) -> usize {
+        (days_from_civil(self.year, self.month, self.day) + 3).rem_euclid(7) as usize
+    }
+
+    /// The weekday of this month's first day, 0 for Monday.
+    pub fn month_starts(self) -> usize {
+        Day { day: 1, ..self }.weekday()
+    }
+
+    pub fn month_len(self) -> u32 {
+        let (y, m) = if self.month == 12 { (self.year + 1, 1) } else { (self.year, self.month + 1) };
+        (days_from_civil(y, m, 1) - days_from_civil(self.year, self.month, 1)) as u32
+    }
+
+    /// The ISO 8601 week number, as Quattro's calendar heads it.
+    pub fn iso_week(self) -> u32 {
+        let wd = self.weekday() as i64;
+        let thursday = days_from_civil(self.year, self.month, self.day) - wd + 3;
+        let year = Day::from_days(thursday).year;
+        ((thursday - days_from_civil(year, 1, 1)) / 7 + 1) as u32
+    }
+
+    fn from_days(days: i64) -> Day {
+        let t = rune::LocalTime::at_offset(days * 86_400_000, 0);
+        Day { year: t.year, month: t.month, day: t.day, hour: 0, minute: 0 }
+    }
+
+    /// The bar's clock: `Thursday 14:32`.
+    pub fn label(self) -> String {
+        format!("{} {:02}:{:02}", WEEKDAYS[self.weekday()], self.hour, self.minute)
+    }
 }
 
 impl Default for Desk {
@@ -121,6 +190,10 @@ impl Default for Desk {
             flip: false,
             grab: None,
             left_focus: [None; WORKSPACES as usize + 1],
+            tick: 0,
+            tick_due: 0.0,
+            now: None,
+            clock_due: 0.0,
         };
         for (app, ws) in [(App::Browser, 2), (App::About, 3), (App::Terminal, 1), (App::Editor, 1), (App::Activity, 1)] {
             d.ws = ws;
@@ -133,7 +206,65 @@ impl Default for Desk {
     }
 }
 
+/// btop's sample interval on the reference desktop.
+const TICK_SECS: f64 = 1.3;
+
+/// Keeps the bar's clock on the wall clock and btop sampling while it's on stage. Headless scenes
+/// keep the sample day and a still graph.
+pub fn poll(s: &mut crate::state::State, now: f64, tx: &mut rune::Tx) -> bool {
+    if s.scene {
+        return false;
+    }
+    let mut changed = false;
+    let btop = btop_shown(s);
+    let d = &mut s.ui.desk;
+    if now >= d.clock_due {
+        let ms = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |t| t.as_millis() as i64);
+        let t = rune::LocalTime::at(ms);
+        let day = Day { year: t.year, month: t.month, day: t.day, hour: t.hour, minute: t.minute };
+        changed |= d.now != Some(day);
+        d.now = Some(day);
+        d.clock_due = now + f64::from(60 - t.second.min(59));
+        tx.wake_at(d.clock_due);
+    }
+    if !btop {
+        d.tick_due = 0.0;
+    } else if d.tick_due == 0.0 {
+        d.tick_due = now + TICK_SECS;
+        tx.wake_at(d.tick_due);
+    } else if now >= d.tick_due {
+        d.tick = d.tick.wrapping_add(1);
+        d.tick_due = now + TICK_SECS;
+        tx.wake_at(d.tick_due);
+        // A timer's change lands at once unless it asks to animate.
+        tx.animated();
+        tx.motion(crate::motion::METER);
+        changed = true;
+    }
+    changed
+}
+
+/// btop is on screen: on stage by itself, or a window of the shown workspace that nothing covers.
+fn btop_shown(s: &crate::state::State) -> bool {
+    let d = &s.ui.desk;
+    match s.ui.stage_app {
+        Some(app) => app == "btop",
+        None => {
+            !d.locked
+                && match d.full.and_then(|id| d.win(id)).filter(|w| w.ws == d.ws) {
+                    Some(w) => w.app == App::Activity,
+                    None => d.shown().any(|w| w.app == App::Activity),
+                }
+        }
+    }
+}
+
 impl Desk {
+    /// The day the bar and calendar show.
+    pub fn today(&self) -> Day {
+        self.now.unwrap_or(SAMPLE_DAY)
+    }
+
     pub fn launch(&mut self, app: App) {
         let id = self.next;
         self.next += 1;
@@ -406,6 +537,18 @@ mod tests {
         assert!(d.back());
         assert_eq!(d.popup, None);
         assert!(!d.back());
+    }
+
+    #[test]
+    fn the_calendar_knows_its_weekdays_and_weeks() {
+        assert_eq!(SAMPLE_DAY.label(), "Thursday 14:32");
+        assert_eq!(SAMPLE_DAY.month_starts(), 1, "December 2026 starts on a Tuesday");
+        assert_eq!(SAMPLE_DAY.month_len(), 31);
+        assert_eq!(SAMPLE_DAY.iso_week(), 50);
+        let feb = Day { year: 2028, month: 2, day: 29, hour: 0, minute: 0 };
+        assert_eq!((feb.month_len(), feb.weekday()), (29, 1));
+        let new_year = Day { year: 2027, month: 1, day: 1, hour: 0, minute: 0 };
+        assert_eq!((new_year.weekday(), new_year.iso_week()), (4, 53), "1 January 2027 is a Friday in 2026's week 53");
     }
 
     #[test]

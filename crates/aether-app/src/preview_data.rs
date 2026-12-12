@@ -244,8 +244,10 @@ pub const BTOP_PROCS: &[(&str, &str, &str, bool)] = &[
     ("3012", "nvim", "0.8", false),
 ];
 
-pub fn cpu_bars(count: usize) -> Vec<f32> {
-    (0..count)
+/// btop's CPU history, `tick` samples on: each tick scrolls the graph one bar left, as btop does.
+pub fn cpu_bars(count: usize, tick: u32) -> Vec<f32> {
+    let from = (tick % 100_000) as usize;
+    (from..from + count)
         .map(|i| {
             let seed = 7usize;
             let noise = (((seed + i) * 9301 + 49297) * (i + 3) % 233_280) as f32 / 233_280.0;
@@ -405,6 +407,14 @@ pub const ABOUT_LOGO: &[&str] = &[
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn each_btop_sample_scrolls_the_graph_one_bar_left() {
+        let now = cpu_bars(12, 0);
+        let next = cpu_bars(12, 1);
+        assert_eq!(now[1..], next[..11]);
+        assert_ne!(now, next);
+    }
 
     #[test]
     fn parses_hyprland_gradient_border() {
