@@ -35,7 +35,5 @@ make install
 Install the `aether` skill so agents know the CLI:
 
 ```bash
-make install-skill   # copies skills/aether/SKILL.md to ~/.claude/skills/aether/
+make install-skill   # links skills/aether into ~/.agents/skills and ~/.claude/skills
 ```
-
-For other agents, copy `skills/aether/SKILL.md` into their skills folder.

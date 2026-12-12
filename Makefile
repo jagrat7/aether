@@ -23,7 +23,9 @@ install: build
 	install -Dm644 icon.png /usr/local/share/icons/hicolor/512x512/apps/aether.png
 
 install-skill:
-	install -Dm644 skills/aether/SKILL.md $(HOME)/.claude/skills/aether/SKILL.md
+	mkdir -p $(HOME)/.agents/skills $(HOME)/.claude/skills
+	ln -sfn $(CURDIR)/skills/aether $(HOME)/.agents/skills/aether
+	ln -sfn ../../.agents/skills/aether $(HOME)/.claude/skills/aether
 
 clean:
 	rm -rf build/bin target
