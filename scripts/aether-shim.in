@@ -1,0 +1,12 @@
+#!/bin/sh
+studio='@STUDIO@'
+distro='@DISTRO@'
+
+case "$1" in
+mcp|@COMMANDS@) exec "$studio" "$@" ;;
+esac
+
+if [ -x "$distro" ]; then
+  exec "$distro" "$@"
+fi
+exec "$studio" "$@"

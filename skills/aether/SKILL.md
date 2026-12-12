@@ -5,7 +5,7 @@ description: Drive the Aether Omarchy theme editor from the shell with the `aeth
 
 # Aether CLI
 
-`aether <command> [--json]` talks to the running editor window, which shows every change live. Each editing command prints a short state summary. Add `--json` when you need exact values. `aether <command> --help` documents every flag.
+`aether <command> [--json]` talks to the running editor window, which shows every change live. Each editing command prints a short state summary. Add `--json` when you need exact values. `aether <command> --help` documents every flag. If `aether --help` shows the older "Desktop Theme Generator", run `aether-studio --help` instead; studio commands work through either name.
 
 ## Start
 
