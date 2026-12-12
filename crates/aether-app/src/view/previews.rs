@@ -220,7 +220,7 @@ fn cpu_graph(v: &V, n: usize, h: f32) -> El {
     }
     let cover = |e: El| e.live_fill(live("background"));
     let mut bars = row().pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0));
-    for (i, pct) in cpu_bars(n).into_iter().enumerate() {
+    for (i, pct) in cpu_bars(n, v.s.ui.desk.tick).into_iter().enumerate() {
         if i > 0 {
             bars = bars.child(cover(el().w(1.0).h_full()));
         }
@@ -243,7 +243,9 @@ pub fn btop(v: &V, m: &Mock, [w, h]: [f32; 2]) -> El {
     let mut mem = outline(col().padding(4.0).gap(2.0).w_full(), "green").child(title("mem"));
     for meter in BTOP_METERS {
         let track_w = (w * 0.5).max(20.0);
-        let mut seg = row().w(track_w * meter.pct).h_full();
+        // Memory drifts a point or two between samples, as it does on a live btop.
+        let drift = (v.s.ui.desk.tick % 3) as f32 * 0.01;
+        let mut seg = row().w(track_w * (meter.pct + drift).min(1.0)).h_full();
         for r in meter.roles {
             seg = seg.child(block(v, r.palette_key().unwrap_or("green")).grow(1.0).h_full());
         }
