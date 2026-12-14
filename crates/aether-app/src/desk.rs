@@ -70,6 +70,14 @@ pub enum Popup {
     Monitor,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Dir {
+    Left,
+    Right,
+    Up,
+    Down,
+}
+
 pub const WORKSPACES: u8 = 5;
 
 #[derive(Clone, Debug, PartialEq)]
@@ -187,6 +195,12 @@ impl Desk {
         self.full = if self.full == Some(id) { None } else { Some(id) };
     }
 
+    pub fn toggle_clear(&mut self, id: u32) {
+        if let Some(w) = self.win_mut(id) {
+            w.clear = !w.clear;
+        }
+    }
+
     pub fn go(&mut self, ws: u8) {
         if !(1..=WORKSPACES).contains(&ws) {
             return;
@@ -201,9 +215,41 @@ impl Desk {
         }
     }
 
+    /// `Super+Shift+N`: the focused window moves to workspace `ws` and the view follows it.
+    pub fn move_to(&mut self, ws: u8) {
+        let Some(id) = self.focused() else { return };
+        if !(1..=WORKSPACES).contains(&ws) {
+            return;
+        }
+        if let Some(w) = self.win_mut(id) {
+            w.ws = ws;
+        }
+        if self.full == Some(id) {
+            self.full = None;
+        }
+        self.go(ws);
+        self.focus = Some(id);
+    }
+
     pub fn toggle_popup(&mut self, p: Popup) {
         self.popup = if self.popup == Some(p) { None } else { Some(p) };
         self.row = 0;
+    }
+
+    /// Escape: a submenu goes back to the root, anything else closes.
+    pub fn back(&mut self) -> bool {
+        match self.popup {
+            Some(Popup::Menu(Page::Root)) | Some(Popup::Clock | Popup::Weather | Popup::Bluetooth | Popup::Audio | Popup::Network | Popup::Monitor) => {
+                self.popup = None;
+                true
+            }
+            Some(Popup::Menu(_)) => {
+                self.popup = Some(Popup::Menu(Page::Root));
+                self.row = 0;
+                true
+            }
+            None => false,
+        }
     }
 
     /// The tiled windows of the shown workspace laid out by dwindle in `area` (`[x, y, w, h]`):
@@ -213,6 +259,35 @@ impl Desk {
         let mut out = Vec::with_capacity(ids.len());
         dwindle(&ids, area, gap, self.flip, &mut out);
         out
+    }
+
+    /// `Super+Arrow`: the window whose middle lies nearest in that direction.
+    pub fn focus_toward(&mut self, dir: Dir) {
+        let tiles = self.tiles([0.0, 0.0, 1000.0, 1000.0], 0.0);
+        let Some(cur) = self.focused() else {
+            self.focus = tiles.first().map(|t| t.0);
+            return;
+        };
+        let mid = |r: [f32; 4]| [r[0] + r[2] / 2.0, r[1] + r[3] / 2.0];
+        let Some(from) = tiles.iter().find(|t| t.0 == cur).map(|t| mid(t.1)) else { return };
+        let best = tiles
+            .iter()
+            .filter(|t| t.0 != cur)
+            .filter_map(|t| {
+                let [x, y] = mid(t.1);
+                let (dx, dy) = (x - from[0], y - from[1]);
+                let ahead = match dir {
+                    Dir::Left => -dx,
+                    Dir::Right => dx,
+                    Dir::Up => -dy,
+                    Dir::Down => dy,
+                };
+                (ahead > 1e-3).then_some((t.0, dx * dx + dy * dy))
+            })
+            .min_by(|a, b| a.1.total_cmp(&b.1));
+        if let Some((id, _)) = best {
+            self.focus = Some(id);
+        }
     }
 
     pub fn move_float(&mut self, id: u32, x: f32, y: f32) {
@@ -284,15 +359,17 @@ mod tests {
     }
 
     #[test]
-    fn workspaces_switch_and_ignore_ones_that_do_not_exist() {
+    fn workspaces_switch_and_windows_move_with_the_view() {
         let mut d = Desk::default();
         d.go(4);
         assert_eq!(d.shown().count(), 0);
         assert_eq!(d.focused(), None);
-        d.go(9);
-        assert_eq!(d.ws, 4);
         d.go(1);
-        assert_eq!(apps(&d), [App::Terminal, App::Editor, App::Activity]);
+        d.move_to(5);
+        assert_eq!(d.ws, 5);
+        assert_eq!(apps(&d), [App::Terminal]);
+        d.go(9);
+        assert_eq!(d.ws, 5);
     }
 
     #[test]
@@ -307,6 +384,28 @@ mod tests {
         assert_eq!(d.full, Some(term));
         d.toggle_full(term);
         assert_eq!(d.full, None);
+    }
+
+    #[test]
+    fn focus_moves_by_direction() {
+        let mut d = Desk::default();
+        d.focus_toward(Dir::Right);
+        assert_eq!(d.win(d.focused().unwrap()).unwrap().app, App::Editor);
+        d.focus_toward(Dir::Down);
+        assert_eq!(d.win(d.focused().unwrap()).unwrap().app, App::Activity);
+        d.focus_toward(Dir::Left);
+        assert_eq!(d.win(d.focused().unwrap()).unwrap().app, App::Terminal);
+    }
+
+    #[test]
+    fn escape_backs_out_of_submenus_first() {
+        let mut d = Desk::default();
+        d.toggle_popup(Popup::Menu(Page::System));
+        assert!(d.back());
+        assert_eq!(d.popup, Some(Popup::Menu(Page::Root)));
+        assert!(d.back());
+        assert_eq!(d.popup, None);
+        assert!(!d.back());
     }
 
     #[test]

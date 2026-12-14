@@ -1,8 +1,11 @@
 use rune::{Key, KeyEvent, Tx};
 
 use crate::{
-    actions, motion,
+    actions,
+    desk::{App, Dir, Page, Popup},
+    motion,
     state::{Overlay, Peek, PeekBy, State, Target, Tool},
+    view::desk::{activate_row, menu_len},
 };
 
 fn open(s: &mut State, tx: &mut Tx, overlay: Overlay) {
@@ -55,6 +58,9 @@ pub fn on_key(s: &mut State, e: &KeyEvent, tx: &mut Tx) -> bool {
         actions::save(s, tx, true);
         return true;
     }
+    if desk_key(s, e, tx) {
+        return true;
+    }
     if e.key == Key::Escape {
         if s.ui.dragging.is_some() {
             return false;
@@ -94,6 +100,75 @@ pub fn on_key(s: &mut State, e: &KeyEvent, tx: &mut Tx) -> bool {
         "]" => actions::step_wallpaper(s, tx, 1),
         "a" | "A" => open(s, tx, Overlay::Audit),
         "?" => open(s, tx, Overlay::Keymap),
+        _ => return false,
+    }
+    true
+}
+
+/// The stage desktop's keys, while it is on stage: Omarchy's Super bindings with Alt standing in
+/// for Super (Hyprland keeps Super), arrows and Enter in an open menu, and any key at the lock.
+fn desk_key(s: &mut State, e: &KeyEvent, tx: &mut Tx) -> bool {
+    if s.ui.stage_app.is_some() || s.ui.open.is_some() || tx.text_focused() {
+        return false;
+    }
+    let m = e.mods;
+    if s.ui.desk.locked {
+        if matches!(e.key, Key::Enter | Key::Escape) {
+            tx.motion(motion::SETTLE);
+            s.ui.desk.locked = false;
+            return true;
+        }
+        return false;
+    }
+    if !m.alt || m.cmd {
+        let d = &mut s.ui.desk;
+        let Some(popup) = d.popup else { return false };
+        tx.motion(motion::SNAP);
+        match (&e.key, popup) {
+            (Key::Escape, _) => {
+                d.back();
+            }
+            (Key::Down, Popup::Menu(page)) => d.row = (d.row + 1).min(menu_len(page).saturating_sub(1)),
+            (Key::Up, Popup::Menu(_)) => d.row = d.row.saturating_sub(1),
+            (Key::Enter, Popup::Menu(_)) => return activate_row(s, tx),
+            _ => return false,
+        }
+        return true;
+    }
+    let d = &mut s.ui.desk;
+    let focused = d.focused();
+    tx.motion(motion::SETTLE);
+    match &e.key {
+        Key::Enter => d.launch(if m.shift { App::Browser } else { App::Terminal }),
+        Key::Escape => d.toggle_popup(Popup::Menu(Page::System)),
+        Key::Backspace if m.shift => d.gaps = !d.gaps,
+        Key::Backspace => focused.into_iter().for_each(|id| d.toggle_clear(id)),
+        Key::Left => d.focus_toward(Dir::Left),
+        Key::Right => d.focus_toward(Dir::Right),
+        Key::Up => d.focus_toward(Dir::Up),
+        Key::Down => d.focus_toward(Dir::Down),
+        Key::Text(t) => {
+            let Some(c) = t.chars().next().map(|c| c.to_ascii_lowercase()) else { return false };
+            // Shift turns the number row into symbols on most layouts.
+            let shifted_digit = "!@#$%".find(c).map(|i| i as u8 + 1);
+            match (c, m.shift) {
+                ('b', true) => d.launch(App::Browser),
+                ('t', true) => d.launch(App::Activity),
+                ('n', true) => d.launch(App::Editor),
+                ('t', false) => focused.into_iter().for_each(|id| d.toggle_float(id)),
+                ('f', false) => focused.into_iter().for_each(|id| d.toggle_full(id)),
+                ('w' | 'q', false) => focused.into_iter().for_each(|id| d.close(id)),
+                ('j', false) => d.flip = !d.flip,
+                (' ', false) => d.toggle_popup(Popup::Menu(Page::Root)),
+                (' ', true) => d.bar = !d.bar,
+                ('1'..='5', false) => d.go(c as u8 - b'0'),
+                ('1'..='5', true) => d.move_to(c as u8 - b'0'),
+                _ => match shifted_digit {
+                    Some(n) => d.move_to(n),
+                    None => return false,
+                },
+            }
+        }
         _ => return false,
     }
     true

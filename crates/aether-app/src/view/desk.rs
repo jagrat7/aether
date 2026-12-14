@@ -527,6 +527,18 @@ fn act(s: &mut State, tx: &mut Tx, a: Act) {
 }
 
 /// Runs the menu row the arrow keys are on, as Enter does in Quattro's menu.
+pub fn activate_row(s: &mut State, tx: &mut Tx) -> bool {
+    let Some(Popup::Menu(page)) = s.ui.desk.popup else { return false };
+    let list = rows(page);
+    let Some(&(_, _, a)) = list.get(s.ui.desk.row.min(list.len().saturating_sub(1))) else { return false };
+    act(s, tx, a);
+    true
+}
+
+pub fn menu_len(page: Page) -> usize {
+    rows(page).len()
+}
+
 /// Omarchy's menu (`Super+Space`): a centred card titled by its page, one row per entry, the row
 /// under the pointer marked in `selected-text` over `selected-background`.
 fn menu(v: &V, g: &Geo, page: Page) -> El {
