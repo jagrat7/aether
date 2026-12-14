@@ -1,0 +1,109 @@
+/* Global layer: palette tokens, base elements and the few primitives shared across sections.
+   Section styles live in each component's scoped <style>. */
+
+/* ───────────── Hero palette: animatable, set from JS per theme ───────────── */
+@property --h-bg      { syntax: "<color>"; inherits: true; initial-value: #150b0b; }
+@property --h-darker  { syntax: "<color>"; inherits: true; initial-value: #090505; }
+@property --h-lighter { syntax: "<color>"; inherits: true; initial-value: #211312; }
+@property --h-bright  { syntax: "<color>"; inherits: true; initial-value: #d8b8a2; }
+@property --h-fg      { syntax: "<color>"; inherits: true; initial-value: #c2a08e; }
+@property --h-muted   { syntax: "<color>"; inherits: true; initial-value: #896d65; }
+@property --h-accent  { syntax: "<color>"; inherits: true; initial-value: #cc432e; }
+@property --h-c1      { syntax: "<color>"; inherits: true; initial-value: #c2445f; }
+@property --h-c2      { syntax: "<color>"; inherits: true; initial-value: #c99a4a; }
+@property --h-c3      { syntax: "<color>"; inherits: true; initial-value: #c4865f; }
+@property --h-c4      { syntax: "<color>"; inherits: true; initial-value: #ad6670; }
+
+/* ───────────── Page palette ───────────── */
+
+/* Heavy Cream, from its colors.toml */
+:root {
+  color-scheme: light;
+  --c-darker: #dec185; --c-dark: #ebd39f; --c-background: #f5e2b9; --c-lighter: #fbefd2;
+  --c-bright: #2f2a23; --c-foreground: #413a30; --c-light: #574e42; --c-dark-fg: #685d50; --c-muted: #8e7f68;
+  --c-accent: #9b6d00; --c-selection: #f3c460;
+  --c-red: #ce0000; --c-orange: #c84b00; --c-yellow: #b56100; --c-green: #637d00;
+  --c-cyan: #008474; --c-blue: #33699e; --c-magenta: #b1386c; --c-brown: #964e26;
+
+  --bg: var(--c-lighter);
+  --bg-2: var(--c-background);
+  --surface: #fffaf0;
+  --text: var(--c-bright);
+  --text-2: var(--c-foreground);
+  --text-3: var(--c-dark-fg);
+  --accent: var(--c-accent);
+  --line: color-mix(in oklab, var(--c-bright) 12%, transparent);
+  --shadow: 0 1px 2px rgb(65 58 48 / .08), 0 18px 40px -18px rgb(65 58 48 / .35);
+  --frame-shadow: 0 2px 6px rgb(65 58 48 / .10), 0 60px 120px -40px rgb(65 58 48 / .45);
+  --dim: var(--c-lighter);
+  --lift-shadow: rgb(65 58 48 / .5);
+  --lift-shadow-1: rgb(65 58 48 / .14);
+  --lift-ring: rgb(47 42 35 / .16);
+
+  --sans: var(--font-dm-sans), system-ui, sans-serif;
+  --mono: var(--font-jetbrains-mono), ui-monospace, monospace;
+  --gutter: clamp(16px, 4vw, 56px);
+  --ease: cubic-bezier(.2, .7, .1, 1);
+}
+
+/* Infrared Snooze, from its colors.toml */
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --c-darker: #090505; --c-dark: #0f0808; --c-background: #150b0b; --c-lighter: #211312;
+  --c-bright: #d8b8a2; --c-foreground: #c2a08e; --c-light: #b69684; --c-dark-fg: #896d65; --c-muted: #785c56;
+  --c-accent: #cc432e; --c-selection: #3d1f1c;
+  --c-red: #c2445f; --c-orange: #d27a3a; --c-yellow: #c99a4a; --c-green: #993223;
+  --c-cyan: #b8603e; --c-blue: #c4865f; --c-magenta: #ad6670; --c-brown: #6b3f30;
+
+  --bg: var(--c-background);
+  --bg-2: var(--c-dark);
+  --surface: var(--c-lighter);
+  --text-3: #a5887b;
+  --accent: #e0603f;
+  --shadow: 0 1px 2px rgb(0 0 0 / .3), 0 18px 44px -18px rgb(0 0 0 / .7);
+  --frame-shadow: 0 2px 8px rgb(0 0 0 / .4), 0 60px 140px -40px rgb(0 0 0 / .9);
+  --dim: var(--c-darker);
+  --lift-shadow: rgb(0 0 0 / .85);
+  --lift-shadow-1: rgb(0 0 0 / .4);
+  --lift-ring: color-mix(in oklab, var(--c-bright) 20%, transparent);
+}
+
+/* ───────────── Base ───────────── */
+*, *::before, *::after { box-sizing: border-box; }
+html { -webkit-text-size-adjust: 100%; }
+body {
+  margin: 0; background: var(--bg); color: var(--text-2);
+  font: 400 17px/1.55 var(--sans); -webkit-font-smoothing: antialiased;
+  overflow-x: clip;
+}
+img { display: block; max-width: 100%; height: auto; }
+a { color: inherit; }
+h1, h2, h3 { margin: 0; font-weight: 600; text-wrap: balance; }
+p { margin: 0; text-wrap: pretty; }
+code, kbd { font-family: var(--mono); font-size: .86em; }
+:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; border-radius: 6px; }
+
+@media (max-width: 640px) {
+  body { font-size: 16px; }
+}
+
+/* ───────────── Utilities ───────────── */
+:root:not([data-theme="dark"]) .only-dark, [data-theme="dark"] .only-light { display: none; }
+.sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+
+/* ───────────── Shared primitives ───────────── */
+.btn {
+  display: inline-flex; align-items: center; justify-content: center; gap: 10px;
+  min-height: 48px; padding: 0 22px; border-radius: 999px;
+  font: 500 16px/1 var(--sans); text-decoration: none; cursor: pointer;
+  border: 1px solid transparent; transition: transform .15s var(--ease), background-color .2s;
+}
+.btn:active { transform: scale(.97); }
+.btn svg { width: 18px; height: 18px; }
+
+.kicker { font: 500 12px/1 var(--mono); letter-spacing: .08em; text-transform: uppercase; color: var(--accent); margin-bottom: 18px; }
+
+kbd { display: inline-flex; align-items: center; height: 24px; padding: 0 8px; border-radius: 6px; border: 1px solid var(--line); border-bottom-width: 2px; background: var(--bg); color: var(--text); font-size: 12px; }
+
+@keyframes fadeIn { from { opacity: 0; } }
+@keyframes fadeUp { from { opacity: 0; transform: translateY(14px); } }

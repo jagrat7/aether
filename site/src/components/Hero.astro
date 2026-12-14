@@ -1,0 +1,212 @@
+---
+import { Image } from "astro:assets";
+import icon from "../assets/aether-icon.png";
+import { GROUPS, KEYS, type Theme } from "../lib/palette";
+import { REPO } from "../lib/site";
+
+interface Props {
+  themes: Theme[];
+}
+
+const { themes } = Astro.props;
+const pad = (n: number) => String(n).padStart(2, "0");
+// Before the script runs (or without JS) the hero shows the page's own theme for the current mode.
+const light = themes.findIndex((t) => t.mode === "light");
+const dark = themes.findIndex((t) => t.mode === "dark");
+let start = 0;
+const bands = GROUPS.map((g) => {
+  const keys = KEYS.slice(start, start + g.size).map((key, j) => ({ key, i: start + j }));
+  start += g.size;
+  return keys;
+});
+---
+
+<header class="hero" id="top" data-themes={JSON.stringify(themes)}>
+  <div class="field" aria-hidden="true"><div class="field-css"></div><div class="grain"></div></div>
+
+  <nav class="nav" aria-label="Main">
+    <a class="brand" href="#top"><Image src={icon} alt="" width={30} height={30} densities={[1, 2, 3]} />Aether</a>
+    <div class="nav-right">
+      <a class="link" href="#install">Install</a>
+      <a class="link" href={REPO}>GitHub</a>
+      <div class="mode" role="group" aria-label="Color mode">
+        <button type="button" data-mode="dark" aria-label="Dark" aria-pressed="false">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20.985 12.486a9 9 0 1 1-9.473-9.472c.405-.022.617.46.402.803a6 6 0 0 0 8.268 8.268c.344-.215.825-.004.803.401"></path></svg>
+        </button>
+        <button type="button" data-mode="light" aria-label="Light" aria-pressed="false">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="4"></circle><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"></path></svg>
+        </button>
+      </div>
+    </div>
+  </nav>
+
+  <div class="hero-main" id="hero-copy">
+    <div class="eyebrow">For Omarchy 4.5 and later</div>
+    <h1><span class="ln">A theme studio</span><br /><span class="ln">for <span class="soft">Omarchy.</span></span></h1>
+    <p class="hero-sub">Open any Omarchy theme, tune its colors while you watch them on a live desktop and in each app, and save straight back to the theme's <code>colors.toml</code>.</p>
+    <div class="actions">
+      <a class="btn btn-primary" href="#install">Install</a>
+      <a class="btn btn-secondary" href={REPO}>
+        <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 .3a12 12 0 0 0-3.8 23.4c.6.1.8-.3.8-.6v-2.2c-3.3.7-4-1.4-4-1.4-.6-1.4-1.4-1.8-1.4-1.8-1-.7.1-.7.1-.7 1.2.1 1.8 1.2 1.8 1.2 1 1.8 2.8 1.3 3.5 1 0-.8.4-1.3.7-1.6-2.7-.3-5.5-1.3-5.5-6 0-1.2.5-2.3 1.3-3.1-.2-.4-.6-1.6 0-3.2 0 0 1-.3 3.4 1.2a11.5 11.5 0 0 1 6 0c2.3-1.5 3.3-1.2 3.3-1.2.6 1.6.2 2.8 0 3.2.9.8 1.3 1.9 1.3 3.2 0 4.6-2.8 5.6-5.5 5.9.5.4.9 1 .9 2.2v3.3c0 .3.1.7.8.6A12 12 0 0 0 12 .3"></path></svg>
+        GitHub
+      </a>
+    </div>
+  </div>
+
+  <div class="now">
+    <div class="now-row">
+      <button type="button" class="now-btn" id="next-theme" aria-label="Show the next theme">
+        <span class="now-k">Now theming <span class="bar" id="bar"></span></span>
+        <span class="now-name">
+          <span class="nm" id="theme-name" aria-live="polite"><span class="only-light">{themes[light].name}</span><span class="only-dark">{themes[dark].name}</span></span>
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6"></path></svg>
+        </span>
+      </button>
+      <div class="now-meta">
+        <b id="theme-idx"><span class="only-light">{pad(light + 1)}</span><span class="only-dark">{pad(dark + 1)}</span></b> / {pad(themes.length)} · colors.toml · <span id="theme-mode"><span class="only-light">light</span><span class="only-dark">dark</span></span>
+      </div>
+    </div>
+    <div class="hband" id="hband" aria-hidden="true">
+      {bands.map((band) => (
+        <span class="g">{band.map(({ key, i }) => <i style={`--i:${i};--c:var(--c-${key})`} title={key}></i>)}</span>
+      ))}
+    </div>
+    <div class="hband-legend" aria-hidden="true">{GROUPS.map((g) => <span>{g.name}</span>)}</div>
+  </div>
+</header>
+
+<script>
+  import "../scripts/hero";
+</script>
+
+<style>
+  .hero {
+    /* The page's own theme until the script takes over: Heavy Cream in light mode, Infrared Snooze in dark. */
+    --h-bg: var(--c-background); --h-darker: var(--c-darker); --h-lighter: var(--c-lighter);
+    --h-bright: var(--c-bright); --h-fg: var(--c-foreground); --h-muted: var(--c-muted); --h-accent: var(--c-accent);
+    --h-c1: var(--c-red); --h-c2: var(--c-yellow); --h-c3: var(--c-blue); --h-c4: var(--c-magenta);
+    --h-text: var(--h-bright);
+    position: relative; isolation: isolate;
+    min-height: max(640px, 100svh);
+    display: grid; grid-template-rows: auto 1fr auto;
+    color: var(--h-fg); background: var(--h-bg);
+    transition: --h-bg 1.2s var(--ease), --h-darker 1.2s var(--ease), --h-lighter 1.2s var(--ease),
+      --h-accent 1.2s var(--ease), --h-c1 1.2s var(--ease), --h-c2 1.2s var(--ease), --h-c3 1.2s var(--ease), --h-c4 1.2s var(--ease),
+      --h-bright .26s ease .5s, --h-fg .26s ease .5s, --h-muted .26s ease .5s;
+    overflow: clip;
+  }
+
+  /* ── Field: WebGL canvas, or layered gradients when WebGL is missing ── */
+  .field { position: absolute; inset: 0; z-index: -1; }
+  .field :global(canvas) { position: absolute; inset: 0; width: 100%; height: 100%; display: block; animation: fadeIn 1.4s ease both; }
+  .field-css {
+    position: absolute; inset: 0;
+    background:
+      radial-gradient(60% 70% at 82% 18%, color-mix(in oklab, var(--h-accent) 70%, transparent), transparent 70%),
+      radial-gradient(50% 60% at 98% 78%, color-mix(in oklab, var(--h-c4) 60%, transparent), transparent 70%),
+      radial-gradient(45% 50% at 58% 92%, color-mix(in oklab, var(--h-c1) 55%, transparent), transparent 72%),
+      radial-gradient(40% 45% at 62% 40%, color-mix(in oklab, var(--h-c2) 40%, transparent), transparent 70%),
+      linear-gradient(100deg, var(--h-bg) 30%, var(--h-lighter) 70%, var(--h-darker));
+  }
+  :global(.has-gl) .field-css { display: none; }
+  .grain {
+    position: absolute; inset: 0; pointer-events: none; opacity: .07; mix-blend-mode: overlay;
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.9' numOctaves='2' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
+  }
+
+  /* ── Nav ── */
+  .nav {
+    display: flex; align-items: center; justify-content: space-between; gap: 16px;
+    padding: 18px var(--gutter) 0; height: 84px;
+  }
+  .brand { display: inline-flex; align-items: center; gap: 10px; min-height: 44px; font-weight: 600; font-size: 19px; color: var(--h-text); text-decoration: none; letter-spacing: -0.01em; }
+  .brand img { width: 30px; height: 30px; }
+  .nav-right {
+    display: flex; align-items: center; gap: 2px; padding: 3px 3px 3px 8px; border-radius: 999px;
+    background: color-mix(in oklab, var(--h-bg) 62%, transparent);
+    border: 1px solid color-mix(in oklab, var(--h-text) 14%, transparent);
+    backdrop-filter: blur(14px) saturate(1.2); -webkit-backdrop-filter: blur(14px) saturate(1.2);
+  }
+  .link { color: var(--h-text); text-decoration: none; display: inline-flex; align-items: center; min-height: 40px; padding: 0 12px; font-weight: 500; font-size: 15.5px; border-radius: 999px; }
+  .link:hover { background: color-mix(in oklab, var(--h-text) 10%, transparent); }
+  .mode { display: inline-flex; margin-left: 6px; }
+  .mode button { width: 40px; height: 40px; border: 0; border-radius: 999px; background: transparent; color: var(--h-fg); display: grid; place-items: center; cursor: pointer; }
+  .mode svg { width: 18px; height: 18px; }
+  .mode button[aria-pressed="true"] { background: var(--h-text); color: var(--h-bg); }
+
+  /* ── Headline ── */
+  .hero-main { align-self: end; padding: 0 var(--gutter) clamp(28px, 6vh, 64px); max-width: 1240px; }
+  .eyebrow {
+    display: inline-flex; align-items: center; gap: 10px; margin-bottom: clamp(18px, 3vh, 28px);
+    font: 500 13px/1 var(--mono); letter-spacing: .04em; color: var(--h-fg);
+    animation: fadeUp .9s var(--ease) .05s both;
+  }
+  .eyebrow::before { content: ""; width: 8px; height: 8px; border-radius: 2px; background: var(--h-accent); }
+  h1 {
+    color: var(--h-text);
+    font-size: clamp(52px, 9.4vw, 156px); line-height: .9; letter-spacing: -0.045em; font-weight: 600;
+    margin-left: -0.04em;
+  }
+  .soft { color: var(--h-accent); transition: color .3s; }
+  .ln { display: inline-block; animation: rise 1.1s var(--ease) both; }
+  .ln:last-child { animation-delay: .09s; }
+  @keyframes rise { from { opacity: 0; transform: translateY(.35em); } }
+  .hero-sub {
+    margin-top: clamp(20px, 3.2vh, 32px); max-width: 520px; font-size: clamp(17px, 1.35vw, 20px); line-height: 1.5; color: var(--h-fg);
+    animation: fadeUp .9s var(--ease) .28s both;
+  }
+  .hero-sub code { color: var(--h-text); }
+  .actions { display: flex; gap: 12px; flex-wrap: wrap; margin-top: clamp(24px, 4vh, 36px); animation: fadeUp .9s var(--ease) .38s both; }
+  .btn-primary { background: var(--h-text); color: var(--h-bg); }
+  .btn-primary::before { content: ""; width: 8px; height: 8px; border-radius: 50%; background: var(--h-accent); }
+  .btn-secondary {
+    color: var(--h-text); border-color: color-mix(in oklab, var(--h-text) 22%, transparent);
+    background: color-mix(in oklab, var(--h-bg) 40%, transparent);
+    backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px);
+  }
+  .btn-secondary:hover { background: color-mix(in oklab, var(--h-text) 10%, transparent); }
+
+  /* ── Now theming + palette band ── */
+  .now { padding: 0 var(--gutter) clamp(18px, 3vh, 28px); animation: fadeIn 1s ease .5s both; }
+  .now-row { display: flex; align-items: end; justify-content: space-between; gap: 16px; margin-bottom: 12px; }
+  .now-btn {
+    display: grid; gap: 4px; text-align: left; padding: 6px 0; min-height: 44px;
+    background: none; border: 0; color: inherit; font: inherit; cursor: pointer;
+  }
+  .now-k { font: 500 11.5px/1 var(--mono); letter-spacing: .08em; text-transform: uppercase; color: var(--h-fg); display: flex; gap: 10px; align-items: center; }
+  .bar { position: relative; width: 56px; height: 2px; background: color-mix(in oklab, var(--h-text) 18%, transparent); overflow: hidden; border-radius: 2px; }
+  .bar::after { content: ""; position: absolute; inset: 0; background: var(--h-text); transform-origin: 0 50%; transform: scaleX(0); }
+  .bar.run::after { animation: fill var(--dur, 4s) linear forwards; }
+  @keyframes fill { to { transform: scaleX(1); } }
+  .now-name { font-size: clamp(20px, 1.8vw, 26px); font-weight: 600; letter-spacing: -0.02em; color: var(--h-text); display: inline-flex; align-items: center; gap: 10px; }
+  .nm { display: inline-block; }
+  .nm.swap { animation: swapIn .6s var(--ease); }
+  @keyframes swapIn { from { opacity: 0; transform: translateY(10px); filter: blur(4px); } }
+  .now-name svg { width: 18px; height: 18px; opacity: .55; transition: transform .2s var(--ease), opacity .2s; }
+  .now-btn:hover .now-name svg { transform: translateX(3px); opacity: 1; }
+  .now-meta { font: 400 12.5px/1.6 var(--mono); color: var(--h-fg); text-align: right; padding-bottom: 9px; }
+  .now-meta b { font-weight: 500; color: var(--h-text); }
+
+  .hband, .hband-legend { display: grid; grid-template-columns: 4fr 2fr 5fr 8fr; gap: 6px; }
+  .g { display: flex; height: 14px; border-radius: 4px; overflow: hidden; box-shadow: 0 0 0 1px color-mix(in oklab, var(--h-text) 14%, transparent); }
+  .g i { flex: 1; background: var(--c, transparent); transition: background-color .7s var(--ease); transition-delay: calc(var(--i) * 34ms); }
+  .hband-legend { margin-top: 8px; font: 400 11px/1 var(--mono); color: var(--h-fg); letter-spacing: .04em; }
+
+  @media (prefers-reduced-motion: reduce) {
+    .hero, .g i { transition: none !important; }
+    .hero :global(*) { animation: none !important; }
+    .bar { display: none; }
+  }
+
+  @media (max-width: 640px) {
+    .nav { height: 72px; padding-top: 12px; }
+    .link { display: none; }
+    h1 { font-size: clamp(46px, 14.6vw, 72px); line-height: .92; }
+    .hero-sub { font-size: 16.5px; }
+    .actions .btn { flex: 1; }
+    .now-meta { display: none; }
+    .hband, .hband-legend { gap: 4px; }
+    .g { height: 12px; }
+    .hband-legend { font-size: 10px; }
+  }
+</style>
