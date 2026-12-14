@@ -1,5 +1,6 @@
 mod actions;
 mod assets;
+mod backdrop;
 mod boot;
 mod bus;
 mod cli;

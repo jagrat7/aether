@@ -695,7 +695,8 @@ pub fn end_color(s: &mut State, tx: &mut Tx, escaped: bool) {
 }
 
 pub fn poll(s: &mut State, now: f64, tx: &mut Tx) -> bool {
-    let mut changed = false;
+    let mut changed = crate::backdrop::poll(s, now, tx);
+    changed |= crate::desk::poll(s, now, tx);
     if let Peek::Armed { name, due } = &s.ui.peek
         && now >= *due
     {

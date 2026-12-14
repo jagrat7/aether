@@ -310,6 +310,8 @@ pub struct State {
     pub recent: Vec<String>,
     pub unsupported: Option<aether_core::omarchy::SupportStatus>,
     pub logos: HashMap<&'static str, Pixels>,
+    /// The stage desktop's background: the still, its slanted cut, and intro and loop clips.
+    pub backdrop: crate::backdrop::Backdrop,
 }
 
 pub fn kit_for(studio: &Studio) -> Kit {
@@ -347,6 +349,7 @@ impl State {
             recent,
             unsupported: None,
             logos: crate::boot::logos(),
+            backdrop: crate::backdrop::Backdrop::default(),
         };
         s.ui.held_hue = crate::color_math::hue_of(crate::color_math::get(&s.snap.colors, "accent"));
         s

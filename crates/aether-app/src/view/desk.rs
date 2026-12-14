@@ -3,7 +3,7 @@
 //! the theme's `hyprland.lua` and `shell.toml`, and its palette from the live bus.
 
 use aether_core::omarchy::{BarLook, ShellColor, SurfaceLook};
-use rune::{Color, Cursor, Drag, El, Icon, Phase, SurfaceFit, Tx, col, el, row, text};
+use rune::{Color, Cursor, Drag, El, Icon, Phase, Tx, col, el, row, text};
 
 use crate::{
     actions,
@@ -15,7 +15,7 @@ use crate::{
         ICON_ZAP,
     },
     color_math::{color, get},
-    desk::{App, Desk, Page, Popup, Win},
+    desk::{App, Desk, MONTHS, Page, Popup, Win},
     motion,
     preview_data::{ABOUT_LOGO, DESKTOP_CODE_ROWS, DESKTOP_CURSOR_ROW, DESKTOP_TERMINAL_ROWS, Role},
     state::{Overlay, State},
@@ -65,7 +65,7 @@ pub fn desktop(v: &V, [w, h]: [f32; 2]) -> El {
     };
     let m = Mock::tiny(8.5 * k.max(0.85), 11.5 * k.max(0.85));
 
-    let mut out = el().key("stage/desktop/body").size(w, h).clip_rounded(0.0).child(wallpaper(v, 0.0));
+    let mut out = el().key("stage/desktop/body").size(w, h).clip_rounded(0.0).child(super::backdrop::backdrop(v, [w, h]));
     if d.locked {
         return out.child(lock(v, &g));
     }
@@ -100,16 +100,6 @@ pub fn desktop(v: &V, [w, h]: [f32; 2]) -> El {
         });
     }
     out
-}
-
-fn wallpaper(v: &V, blur: f32) -> El {
-    let s = v.s;
-    let e = el().pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0));
-    let e = match s.images.walls.get(&s.snap.active_wallpaper) {
-        Some(px) => e.pixels_fit(px, SurfaceFit::Fill),
-        None => e.live_fill(s.bus.app_key("darker_background").smooth(motion::COLOR)),
-    };
-    if blur > 0.0 { e.blur(blur) } else { e }
 }
 
 /// A shell color as it paints right now: literals as written, palette keys from the edited theme.
@@ -177,27 +167,29 @@ fn shadow(v: &V, g: &Geo, active: bool) -> Option<(f32, Color)> {
 }
 
 /// A Hyprland window: the border (solid or the active gradient), `rounding` corners and the
-/// `decoration.shadow` glow when the theme turns it on.
+/// `decoration.shadow` glow when the theme turns it on. The active border fades over the inactive
+/// one as focus moves, the way the reference desktop eases a window's focus (180 ms).
 fn frame(v: &V, body: El, active: bool, frame_w: f32, round: f32, shadow: Option<(f32, Color)>) -> El {
-    let frame = el().padding(frame_w).radius(round).clip_rounded(round);
-    let frame = if active {
-        let (angle, stops) = sync::border_stops(v.s, &v.s.snap.colors);
-        if stops.len() > 1 {
-            let n = (stops.len() - 1) as f32;
-            let grad: Vec<(f32, Color)> = stops.iter().enumerate().map(|(i, h)| (i as f32 / n, color(h))).collect();
-            frame.linear_gradient((90.0 - angle).to_radians(), grad)
-        } else {
-            frame.live_fill(v.s.bus.border[0].smooth(motion::COLOR))
-        }
+    let fill = || el().pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0));
+    let (angle, stops) = sync::border_stops(v.s, &v.s.snap.colors);
+    let lit = if stops.len() > 1 {
+        let n = (stops.len() - 1) as f32;
+        let grad: Vec<(f32, Color)> = stops.iter().enumerate().map(|(i, h)| (i as f32 / n, color(h))).collect();
+        fill().linear_gradient((90.0 - angle).to_radians(), grad)
     } else {
-        frame.live_fill(v.s.bus.inactive_border.smooth(motion::COLOR))
+        fill().live_fill(v.s.bus.border[0].smooth(motion::COLOR))
     };
+    let frame = el()
+        .radius(round)
+        .clip_rounded(round)
+        .child(fill().live_fill(v.s.bus.inactive_border.smooth(motion::COLOR)))
+        .child(lit.opacity(if active { 1.0 } else { 0.0 }).opacity_motion(motion::SNAP));
     let frame = match shadow {
         Some((blur, c)) if c.a > 0.0 && blur > 0.0 => frame.box_shadow(rune::Shadow { blur, color: c, ..Default::default() }),
         _ => frame,
     };
     let inner = (round - frame_w).max(0.0);
-    frame.child(el().w_full().h_full().radius(inner).clip_rounded(inner).child(body))
+    frame.child(el().pin(Some(frame_w), Some(frame_w), Some(frame_w), Some(frame_w)).radius(inner).clip_rounded(inner).child(body))
 }
 
 fn app_body(v: &V, app: App, m: &Mock, [w, h]: [f32; 2]) -> El {
@@ -322,6 +314,10 @@ fn notification(v: &V, g: &Geo) -> El {
             .child(run(v, "Theme applied", Some(Role::Fg), &bm, false, false)),
         "accent",
     )
+    // Keyed by theme, so each theme switch pops a fresh toast in, as applying a theme does.
+    .key(format!("desk/toast/{}", s.snap.theme_name))
+    .transition(pop_in(g))
+    .motion(motion::SNAP)
 }
 
 /// Omarchy 4's Quattro bar in its stock layout: the menu mark and workspaces on the left, the
@@ -373,7 +369,7 @@ fn quattro_bar(v: &V, bar: &BarLook, g: &Geo) -> El {
     let left = row().gap(m.cell * 0.6).items_center().child(mark).child(spaces);
     let center = row()
         .items_center()
-        .child(open(row().child(label("Thursday 14:32")), "desk/bar/clock", "Calendar", Popup::Clock))
+        .child(open(row().child(label(&d.today().label())), "desk/bar/clock", "Calendar", Popup::Clock))
         .child(open(
             row().gap(m.cell * 0.6).items_center().child(paint(rune::icon(&ICON_SUN, glyph))).child(label("16°")),
             "desk/bar/weather",
@@ -426,8 +422,13 @@ fn card(v: &V, g: &Geo, sl: &SurfaceLook, w: f32) -> El {
     let e = el().w(w).radius(r).clip_rounded(r).child(layer(v, &sl.background, sl.background_alpha));
     edge(v, e, &sl.border, sl.border_alpha, (2.0 * g.ui).max(1.0))
         .on_press_tx(|_: &mut State, _: &mut Tx| {})
-        .transition(rune::Transition::scale(0.96))
-        .motion(motion::POP)
+        .transition(pop_in(g))
+        .motion(motion::POPUP)
+}
+
+/// Quattro's `popIn`: a card fades in while it drops the last 4 px into place.
+fn pop_in(g: &Geo) -> rune::Transition {
+    rune::Transition::opacity().combined(rune::Transition::offset(0.0, -4.0 * g.ui.max(0.5)))
 }
 
 #[derive(Clone, Copy)]
@@ -650,21 +651,26 @@ fn panel(v: &V, g: &Geo, p: Popup) -> El {
     };
     let (name, content) = match p {
         Popup::Clock => {
-            let mut c = col().w_full().gap(4.0 * u).child(heading("December 2026", "W50"));
+            let today = v.s.ui.desk.today();
+            let month = MONTHS[today.month.clamp(1, 12) as usize - 1];
+            let mut c = col()
+                .w_full()
+                .gap(4.0 * u)
+                .child(heading(&format!("{month} {}", today.year), &format!("W{}", today.iso_week())));
             let mut head = row().w_full();
             for dname in ["Mo", "Tu", "We", "Th", "Fr", "Sa", "Su"] {
                 head = head.child(el().grow(1.0).w(0.0).h(line).center().child(dim(dname)));
             }
             c = c.child(head);
-            // December 2026 starts on a Tuesday, so the grid's first Monday is the 0th; the bar's
-            // "Thursday" is the 10th.
-            let mut day = 0i32;
-            for _ in 0..5 {
+            let len = today.month_len() as i32;
+            // The grid's first cell is the Monday on or before the 1st.
+            let mut day = 1 - today.month_starts() as i32;
+            while day <= len {
                 let mut wk = row().w_full();
                 for _ in 0..7 {
                     let cell = el().grow(1.0).w(0.0).h(line).center();
-                    wk = wk.child(if (1..=31).contains(&day) {
-                        if day == 10 {
+                    wk = wk.child(if (1..=len).contains(&day) {
+                        if day == today.day as i32 {
                             cell.child(layer(v, &look.highlight, 1.0).radius(line / 2.0)).child(ink(v, text(day.to_string()).font(body.font), &ShellColor::Key("background".into())))
                         } else {
                             cell.child(txt(&day.to_string()))
@@ -771,7 +777,7 @@ fn lock(v: &V, g: &Geo) -> El {
         .pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
         .role("dialog")
         .label("Lock screen")
-        .child(wallpaper(v, 28.0 * g.px))
+        .child(super::backdrop::still(v, 28.0 * g.px))
         .child(el().pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0)).center().child(field))
         .hit()
         .cursor(Cursor::Pointer)
@@ -781,6 +787,23 @@ fn lock(v: &V, g: &Geo) -> El {
         })
         .transition(rune::Transition::opacity())
         .motion(motion::SETTLE)
+}
+
+const LOGO_COLS: f32 = 54.0;
+/// The glint's width, in logo columns.
+const GLINT_COLS: f32 = 5.0;
+/// One column every 25 ms, then a 4 s rest: 270 columns of travel a period.
+const GLINT_PERIOD: f64 = 6.75;
+
+/// Omarchy's About glint: a white band five columns wide sweeping the logo at one column every
+/// 25 ms, each row two columns behind the one above, then resting for four seconds.
+fn glint(row_i: usize, cell: f32, line: f32) -> El {
+    let from = (-GLINT_COLS - 2.0 * row_i as f32) / GLINT_COLS;
+    let to = from + (GLINT_PERIOD * 40.0) as f32 / GLINT_COLS;
+    el().absolute(0.0, 0.0).size(GLINT_COLS * cell, line).fill(Color::WHITE).looping(rune::LoopSpec {
+        delay: 0.35,
+        ..rune::LoopSpec::slide(GLINT_PERIOD, [from, 0.0], [to, 0.0]).easing(rune::Easing::LINEAR).fps(40.0)
+    })
 }
 
 /// `omarchy-launch-about`: fastfetch with Omarchy's block logo in green beside its Hardware,
@@ -795,8 +818,16 @@ fn about(v: &V, m: &Mock, [w, h]: [f32; 2]) -> El {
     let cell = a.cell;
 
     let mut logo = col().pt(2.0 * line).pl(2.0 * cell).pr(6.0 * cell);
-    for text_row in ABOUT_LOGO {
-        let mut r = row().h(line);
+    let gap_fill = || el().live_fill(v.s.bus.app_key("background").smooth(motion::COLOR));
+    for (r, text_row) in ABOUT_LOGO.iter().enumerate() {
+        // A stencil: the green under the whole row, the glint sliding across it, and the gaps
+        // painted back in the window's background, so the glint lights only the blocks.
+        let mut stencil = row()
+            .h(line)
+            .w(LOGO_COLS * cell)
+            .clip_rounded(0.0)
+            .child(block(v, "green").border(0.0, Color::TRANSPARENT).pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0)))
+            .child(glint(r, cell, line));
         let mut chars = text_row.chars().peekable();
         while let Some(c) = chars.next() {
             let mut n = 1.0;
@@ -804,9 +835,9 @@ fn about(v: &V, m: &Mock, [w, h]: [f32; 2]) -> El {
                 chars.next();
                 n += 1.0;
             }
-            r = r.child(if c == '█' { block(v, "green").size(n * cell, line).border(0.0, Color::TRANSPARENT) } else { el().size(n * cell, line) });
+            stencil = stencil.child(if c == '█' { el().size(n * cell, line) } else { gap_fill().size(n * cell, line) });
         }
-        logo = logo.child(r);
+        logo = logo.child(stencil);
     }
 
     let frame = |t: &str| run(v, t, Some(Role::Muted), &a, false, false);
