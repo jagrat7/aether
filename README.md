@@ -85,7 +85,8 @@ Agents drive Aether with the same `aether` CLI. Every command talks to the runni
 The [`aether` skill](skills/aether/SKILL.md) teaches an agent the commands and what each shift flag means. Install it for Claude Code with:
 
 ```bash
-make install-skill   # copies it to ~/.claude/skills/aether/
+make install-skill   # links it into ~/.agents/skills and ~/.claude/skills
+make install-local   # also adds ~/.local/bin/aether and aether-studio, keeping a distro /usr/bin/aether
 ```
 
 The socket protocol is in [docs/remote-control.md](docs/remote-control.md). Files Aether reads and writes are listed in [docs/filesystem.md](docs/filesystem.md).

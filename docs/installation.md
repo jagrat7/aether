@@ -35,7 +35,13 @@ make install
 Install the `aether` skill so agents know the CLI:
 
 ```bash
-make install-skill   # copies skills/aether/SKILL.md to ~/.claude/skills/aether/
+make install-skill   # links skills/aether into ~/.agents/skills and ~/.claude/skills
 ```
 
-For other agents, copy `skills/aether/SKILL.md` into their skills folder.
+If the distro `aether` package is installed at `/usr/bin/aether`, install the CLI for your user without replacing it:
+
+```bash
+make install-local   # build, install the skill, and add ~/.local/bin/aether and ~/.local/bin/aether-studio
+```
+
+`~/.local/bin/aether` sends the studio's CLI commands (`themes`, `open`, `status`, `set`, `shift`, ...) to `build/bin/aether` and everything else, including the bare `aether` launcher and `--handle-url`, to `/usr/bin/aether`. `aether-studio` always runs the studio. `make build` updates both in place.
