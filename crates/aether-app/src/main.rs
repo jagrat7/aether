@@ -4,6 +4,7 @@ mod boot;
 mod bus;
 mod cli;
 mod color_math;
+mod desk;
 mod images;
 mod keys;
 mod layout;

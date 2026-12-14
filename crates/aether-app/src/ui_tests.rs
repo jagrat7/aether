@@ -262,3 +262,59 @@ fn one_dock_flips_to_color_on_a_swatch() {
     settle(&mut rt);
     assert_eq!((rt.state.ui.tool, rt.state.ui.group), (Tool::Shift, Group::Ansi));
 }
+
+fn desk_apps(rt: &Runtime<State>) -> Vec<crate::desk::App> {
+    rt.state.ui.desk.shown().map(|w| w.app).collect()
+}
+
+#[test]
+fn hovering_a_window_focuses_it() {
+    let mut rt = runtime(SIZE);
+    let editor = rt.state.ui.desk.shown().nth(1).unwrap().id;
+    let [x, y, w, h] = rect(&rt, &format!("desk/win/{editor}"));
+    rt.pointer_move(x + w / 2.0, y + h / 2.0);
+    rt.frame(DT);
+    assert_eq!(rt.state.ui.desk.focused(), Some(editor));
+    rect(&rt, &format!("desk/win/{editor}/close"));
+}
+
+#[test]
+fn bar_menu_launches_apps_and_locks_the_screen() {
+    use crate::desk::{App, Page, Popup};
+    let mut rt = runtime(SIZE);
+    rt.click("desk/bar/menu");
+    settle(&mut rt);
+    assert_eq!(rt.state.ui.desk.popup, Some(Popup::Menu(Page::Root)));
+    rt.click("desk/menu/apps");
+    settle(&mut rt);
+    rt.click("desk/menu/activity");
+    settle(&mut rt);
+    assert_eq!(rt.state.ui.desk.popup, None);
+    assert_eq!(desk_apps(&rt).last(), Some(&App::Activity));
+    rt.click("desk/bar/power");
+    settle(&mut rt);
+    rt.click("desk/menu/lock");
+    settle(&mut rt);
+    assert!(rt.state.ui.desk.locked);
+    rect(&rt, "desk/lock/field");
+    rt.click("desk/lock");
+    settle(&mut rt);
+    assert!(!rt.state.ui.desk.locked);
+}
+
+#[test]
+fn workspace_buttons_switch_and_popups_close_on_the_scrim() {
+    use crate::desk::Popup;
+    let mut rt = runtime(SIZE);
+    rt.click("desk/bar/ws/3");
+    settle(&mut rt);
+    assert_eq!(rt.state.ui.desk.ws, 3);
+    assert_eq!(desk_apps(&rt), [crate::desk::App::About]);
+    rt.click("desk/bar/audio");
+    settle(&mut rt);
+    assert_eq!(rt.state.ui.desk.popup, Some(Popup::Audio));
+    rect(&rt, "desk/popup/audio");
+    rt.click("desk/scrim");
+    settle(&mut rt);
+    assert_eq!(rt.state.ui.desk.popup, None);
+}

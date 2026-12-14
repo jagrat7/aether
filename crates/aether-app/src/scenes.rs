@@ -28,6 +28,11 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
     ("draft-popover", draft_popover),
     ("app-overrides", app_overrides),
     ("btop", btop),
+    ("desktop-launch", desktop_launch),
+    ("desktop-menu", desktop_menu),
+    ("desktop-popup", desktop_popup),
+    ("desktop-about", desktop_about),
+    ("desktop-lock", desktop_lock),
     ("compact", heavy_cream),
     ("audit-popover", audit_popover),
     ("theme-switcher", theme_switcher),
@@ -103,6 +108,37 @@ fn infrared_draft() -> State {
 
 fn infrared_snooze(s: &mut State) {
     *s = infrared_draft();
+}
+
+/// The stage desktop after `Alt+Shift+B`: a browser opened beside the three tiles, focused.
+fn desktop_launch(s: &mut State) {
+    *s = infrared_draft();
+    s.ui.desk.launch(crate::desk::App::Browser);
+}
+
+/// The Omarchy menu open from the bar's mark, on infrared-snooze's own `[menu]` colors.
+fn desktop_menu(s: &mut State) {
+    *s = infrared_draft();
+    s.ui.desk.toggle_popup(crate::desk::Popup::Menu(crate::desk::Page::Root));
+    s.ui.desk.row = 1;
+}
+
+/// The bar's audio popup on infrared-snooze's `[popups]` colors.
+fn desktop_popup(s: &mut State) {
+    *s = infrared_draft();
+    s.ui.desk.toggle_popup(crate::desk::Popup::Audio);
+}
+
+/// Workspace 3: the About screen floating over the wallpaper.
+fn desktop_about(s: &mut State) {
+    *s = infrared_draft();
+    s.ui.desk.go(3);
+}
+
+/// The lock screen: the blurred wallpaper and the `[lock]` password field.
+fn desktop_lock(s: &mut State) {
+    *s = infrared_draft();
+    s.ui.desk.locked = true;
 }
 
 fn draft_popover(s: &mut State) {

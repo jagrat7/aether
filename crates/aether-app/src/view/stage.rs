@@ -13,7 +13,7 @@ use crate::{
     widgets::{app_logo, ic, pill_badge, rim},
 };
 
-use super::{V, app_previews, previews, wallpaper};
+use super::{V, app_previews, desk, wallpaper};
 use crate::widgets::ElExt;
 
 fn hero(v: &V) -> El {
@@ -34,7 +34,7 @@ fn hero(v: &V) -> El {
         })
         .child(match s.ui.stage_app {
             Some(app) => app_previews::view(v, app, [w, h]),
-            None => previews::desktop(v, [w, h], true),
+            None => desk::desktop(v, [w, h]),
         });
     let mut wrap = el().key("stage/hero").size(w, h).child(shadows(frame, st.sh_hero()));
     if s.ui.stage_app.is_none() {

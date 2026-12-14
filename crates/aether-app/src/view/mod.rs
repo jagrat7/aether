@@ -1,5 +1,6 @@
 mod app_previews;
 mod deck;
+pub(crate) mod desk;
 mod drift;
 mod inspector;
 mod keymap;
