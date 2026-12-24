@@ -19,11 +19,11 @@ clippy:
 
 blood:
 	mkdir -p build/bin
-	cd blood && blood build aether.main -o ../build/bin/aether-blood.new
+	cd blood && blood pkg fetch && blood build aether.main -o ../build/bin/aether-blood.new
 	mv -f build/bin/aether-blood.new build/bin/aether-blood
 
 test-blood:
-	cd blood && blood check && blood test --release
+	cd blood && blood pkg fetch && blood check && blood test --release
 
 install: build
 	install -Dm755 build/bin/aether /usr/local/bin/aether
