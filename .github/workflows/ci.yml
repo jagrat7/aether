@@ -59,6 +59,3 @@ jobs:
 
       - name: Test
         run: make test-blood
-
-      - name: Build
-        run: make blood && build/bin/aether-blood --help

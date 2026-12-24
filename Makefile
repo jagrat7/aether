@@ -24,6 +24,8 @@ blood:
 
 test-blood:
 	cd blood && blood pkg fetch && blood check && blood test --release
+	$(MAKE) blood
+	blood/serve_test.sh build/bin/aether-blood
 
 install: build
 	install -Dm755 build/bin/aether /usr/local/bin/aether
