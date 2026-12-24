@@ -1,0 +1,53 @@
+namespace aether
+
+/// Replaces the file at `path` in one step, making its folder when that's missing. A file already
+/// there keeps its permissions; a new one gets `permissions`.
+pub fn write_file(path: str, text: str, permissions: u32) needs { std.sys.Fs } fails { Failure } {
+    let current: Option<std.sys.Stat> = try std.sys.Fs.stat(path)
+    let mode = match current {
+        .Some(stat) if stat.mode != 0 => stat.mode.to_u32() & 0o777
+        _ => permissions
+    }
+    try {
+        std.sys.Fs.make_dir_all(std.path.parent(path) ?? ".")?
+        let file = std.sys.AtomicFile.create(path, mode)?
+        let written = try std.sys.AtomicFile.write_all(file, text)
+        if written is .Err(e) {
+            std.sys.AtomicFile.abort(move file)
+            fail e.clone()
+        }
+        std.sys.AtomicFile.commit_durable(move file, .Ordered)?
+    } catch {
+        std.sys.IoError { kind, .. } => fail_with("could not write $path: ${kind.message()}")?
+    }
+}
+
+/// Reads a text file, or answers `.None` when there isn't one.
+pub fn read_file(path: str) -> Option<str> needs { std.sys.Fs } fails { Failure } {
+    try { .Some(std.sys.Fs.read_text(path)?) } catch {
+        std.sys.IoError { kind, .. } => {
+            if !(kind is .NotFound) { fail_with("could not read $path: ${kind.message()}")? }
+            .None
+        }
+        std.Malformed { .. } => { fail_with("$path is not text")?; .None }
+    }
+}
+
+/// Removes the file at `path`; one that's already gone is fine.
+pub fn remove_file(path: str) needs { std.sys.Fs } fails { Failure } {
+    std.sys.Fs.remove(path) catch {
+        std.sys.IoError { kind, .. } => if !(kind is .NotFound) { fail_with("could not remove $path: ${kind.message()}")? }
+    }
+}
+
+pub fn sha256(bytes: [u8]) -> str {
+    let digits = "0123456789abcdef"
+    let out = ""
+    for byte in std.crypto.sha256(bytes) {
+        let high = (byte / 16).to_u64()
+        let low = (byte % 16).to_u64()
+        out.push(digits[high..high + 1])
+        out.push(digits[low..low + 1])
+    }
+    out
+}

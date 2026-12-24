@@ -65,3 +65,14 @@ pub fn editor_colors(terminal: Vec<str>, written: aether.Table<str>, light: bool
     }
     out
 }
+
+/// Theme colors taken from the picture at `path`.
+pub fn colors_from_image(path: str, style: str, light: bool) -> aether.Table<str>
+    needs { std.sys.Fs } fails { aether.Failure }
+{
+    let .Some(mode) = aether.extract.Mode.parse(style) else {
+        fail aether.Failure { message: "unknown extraction mode ${std.json.encode(style)}" }
+    }
+    let colors = aether.extract.Colors.from_samples(aether.extract.load(path)?)?
+    editor_colors(colors.palette(mode, light), aether.Table.new(), light)
+}

@@ -301,7 +301,7 @@ priv fn audit(mut a: Args, json: bool) -> str needs { Desktop } fails { aether.F
         }
     }
     if !fix && !theme.is_empty() {
-        let report = aether.color.audit(aether.omarchy.load_colors(theme)?, options)
+        let report = aether.color.audit(aether.omarchy.load_theme(theme)?.look.colors, options)
         return if json { std.json.encode_pretty(report) } else { print_audit(report) }
     }
     let params: Map<str, std.json.Value> = Map.new()
@@ -368,7 +368,7 @@ priv fn extract(mut a: Args, json: bool) -> str needs { Desktop } fails { aether
     }
     if headless {
         if path.is_empty() { aether.fail_with("--headless extract requires an image path")? }
-        let colors = theme_from_image(path, if mode.is_empty() { "normal" } else { mode.clone() }, light ?? false)?
+        let colors = aether.omarchy.colors_from_image(path, if mode.is_empty() { "normal" } else { mode.clone() }, light ?? false)?
         if json { return std.json.encode_pretty(colors) }
         return std.text.join(["$key = ${colors.text(key)}" for key in colors.keys()], "\n")
     }
@@ -378,17 +378,6 @@ priv fn extract(mut a: Args, json: bool) -> str needs { Desktop } fails { aether
     if light is .Some(on) { params.insert("light", bool_value(on)) }
     if !name.is_empty() { params.insert("name", text_value(name)) }
     print_snapshot(aether.editor.call("extract_from_wallpaper", params)?, json)?
-}
-
-priv fn theme_from_image(path: str, mode_name: str, light: bool) -> aether.Table<str>
-    needs { std.sys.Fs } fails { aether.Failure }
-{
-    let .Some(mode) = aether.extract.Mode.parse(mode_name) else {
-        aether.fail_with("unknown extraction mode ${std.json.encode(mode_name)}")?
-        return aether.Table.new()
-    }
-    let colors = aether.extract.Colors.from_samples(aether.extract.load(path)?)?
-    aether.omarchy.editor_colors(colors.palette(mode, light), aether.Table.new(), light)
 }
 
 priv fn save(mut a: Args, json: bool) -> str needs { Desktop } fails { aether.Failure } {

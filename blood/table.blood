@@ -26,6 +26,14 @@ pub fn Table.for_each<T>(t: Table<T>, f: (str, T) -> () fails E) fails E { t.ent
 
 pub fn Table.get<T: std.Clone>(t: Table<T>, key: str) -> Option<T> { t.entries.get_cloned(key) }
 
+/// Puts every entry of `more` into the table, replacing the ones it has.
+pub fn Table.extend<T: std.Clone>(mut t: Table<T>, more: Table<T>) {
+    for entry in move more.entries.entries_cloned() {
+        let (key, value) = move entry
+        t.entries.insert(move key, move value)
+    }
+}
+
 /// The text stored under `key`, or an empty string.
 pub fn Table.text(t: Table<str>, key: str) -> str { t.get(key) ?? "" }
 
