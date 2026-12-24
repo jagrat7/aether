@@ -29,6 +29,7 @@ The tests replay the recordings in `crates/aether-core/tests/fixtures`, which th
 ## Known differences from the Rust version
 
 - It can't start the studio, so `launch` and `open` need it running.
-- About 2% of wallpapers give a slightly different palette, because equally common colors are ranked in a different order. Blood keeps their original order; Rust's order is arbitrary.
+- Many JPEG wallpapers give a different palette. The `zune-jpeg` 0.5.15 in `Cargo.lock` decodes some pixels a few levels off; Blood's decoder and `zune-jpeg` 0.5.17 both match libjpeg.
+- A few wallpapers have equally common colors. Blood keeps their original order; Rust's order is arbitrary.
 - 16-bit PNGs are read at 8 bits per channel, which can change a palette slightly.
 - Palettes aren't cached on disk.
