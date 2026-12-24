@@ -1,0 +1,66 @@
+namespace aether.editor
+
+priv const TIMEOUT_NS: u64 = 20_000_000_000
+priv const MAX_REPLY_BYTES: u64 = 4_194_304
+
+pub fn socket_path() -> str needs { std.sys.Env } {
+    let config = aether.omarchy.env_or("XDG_CONFIG_HOME", aether.omarchy.in_home(".config"))
+    aether.omarchy.env_or("AETHER_SOCKET", std.path.join(config, "aether/editor.sock"))
+}
+
+pub fn is_running() -> bool needs { std.sys.Env, std.sys.Unix, std.sys.Net } {
+    match (try std.sys.Unix.connect(socket_path())) {
+        .Ok(fd) => { std.sys.Net.close_quiet(move fd); true }
+        .Err(_) => false
+    }
+}
+
+/// Runs one editor command and returns its answer as JSON text.
+pub fn call(command: str, params: Map<str, std.json.Value>) -> str
+    needs { std.sys.Env, std.sys.Unix, std.sys.Net, std.sys.Poll }
+    fails { aether.Failure }
+{
+    let path = socket_path()
+    let reply = exchange(path, "{\"cmd\":${std.json.encode(command)},\"params\":${std.json.encode(params)}}\n") catch {
+        std.sys.IoError { .. } => {
+            aether.fail_with("Aether isn't open (nothing is listening at $path). Open it, then run this again.")?
+            std.bytes.Bytes.new()
+        }
+        e => fail e
+    }
+    parse_reply(reply.view_of()) catch {
+        std.json.Bad { .. } => { aether.fail_with("the editor sent a reply Aether can't read")?; "" }
+        e => fail e
+    }
+}
+
+priv fn exchange(path: str, request: str) -> std.bytes.Bytes
+    needs { std.sys.Unix, std.sys.Net, std.sys.Poll }
+    fails { std.sys.IoError, aether.Failure }
+{
+    let fd = std.sys.Unix.connect(path)?
+    defer std.sys.Net.close_quiet(move fd)
+    std.sys.Net.send(fd, request)?
+    let poller = std.sys.Poll.open()?
+    defer std.sys.Poll.close(mut poller)?
+    std.sys.Poll.register_fd(mut poller, fd.borrow(), std.sys.Token { raw: 0 }, std.sys.Interest.of(.Readable))?
+    let events: Vec<std.sys.PollEvent> = []
+    let reply = std.bytes.Bytes.new()
+    while reply.is_empty() || reply.view_of()[reply.len() - 1] != '\n' {
+        if std.sys.Poll.wait(mut poller, mut events, .Some(TIMEOUT_NS))? == 0 {
+            aether.fail_with("the editor took too long to answer")?
+        }
+        if std.sys.Net.recv(fd, mut reply)? == 0 { break }
+        if reply.len() > MAX_REPLY_BYTES { aether.fail_with("the editor's answer is over 4 MiB")? }
+    }
+    reply
+}
+
+priv fn parse_reply(reply: [u8]) -> str fails { std.json.Bad, aether.Failure } {
+    let root = std.json.Cursor.new(reply)
+    if !root.field("ok")?.as_bool()? { aether.fail_with(root.str_or("error", "the editor refused the command")?)? }
+    match root.get_field("data")? {
+        .Some(data) => std.text.from_utf8_lossy(data.raw()?)
+        .None => "null"
+    }
+}

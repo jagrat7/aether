@@ -1,0 +1,136 @@
+namespace aether.cli
+
+priv fn usage() -> str {
+    """
+    Aether — Omarchy Theme Studio
+
+    Usage:
+    aether <command> [options]        Control Aether from the command line
+
+    Commands (all support --json):
+    themes [--own]                    List installed Omarchy themes
+    launch [theme]                    Read the open studio's state, or open a theme in it
+    open <theme|path>                 Open a theme in the live editor
+    status                            Read live editor state, shifts, variants, and audit
+    set <key=hex>... [--mode m]       Set semantic colors, mode, or --native key=val
+    shift [options]                   Shift a color group or --keys in OKLab/OKLCH
+    reset [--group g] [--reload]      Reset shifts or reload colors.toml from disk
+    variants                          List variants in the live editor
+    variant select <name>             Switch to a named variant
+    variant pin <name> [--desc d]     Pin the current palette as a variant
+    variant push [options]            Push candidate variants (--file path|- or key=hex)
+    lock <key>... / unlock <key>...   Lock or unlock keys against shifts and contrast fix
+    wallpaper <path>                  Switch the active preview wallpaper
+    audit [theme] [--fix]             Audit contrast, dE76, bluish keys, and surface steps
+    override-apps                     List apps supporting per-theme overrides
+    override <app> [k=hex|k=]...      Set or clear (--clear) per-app overrides
+    extract [path] [--mode style]     Extract palette from wallpaper (23 styles)
+    save [--path p] [--backup] [--apply]  Surgically save colors.toml and overrides
+    preview [--revert]                Apply or revert temporary desktop live preview
+
+    Run `aether <command> --help` for command-specific flags.
+    """.trim_end()
+}
+
+priv fn command_help(command: str) -> str {
+    let text = match command {
+        "themes" | "list-themes" => "Usage: aether themes [--own] [--json]"
+        "launch" | "launch-editor" => "Usage: aether launch [theme|path] [--json]"
+        "open" | "open-theme" => "Usage: aether open <theme|path> [--json]"
+        "status" | "state" | "get-state" => "Usage: aether status [--json]"
+        "set" | "set-colors" => "Usage: aether set [key=#rrggbb]... [--mode light|dark] [--native key=value]... [--json]"
+        "shift" | "shift-colors" => """
+        Usage: aether shift [--group all|surfaces|text|ui|ansi] [--keys k1,k2] [options] [--json]
+
+        Shifts a color group (default all) or the listed keys in OKLab/OKLCH.
+        Every value is a delta from zero, not a target. Locked keys never move.
+        Each group holds one live shift: a new shift on a group replaces all of
+        its sliders, so pass every component for a group in one command.
+
+        Options:
+          --lightness F          Additive OKLab lightness, -0.35..0.35 (+ lighter, - darker)
+          --chroma-scale F       Relative chroma change, -1..1 (0.5 = 50% more vivid,
+                                 -0.35 = 35% softer; 0.65 means +65%, not 65% of original)
+          --chroma-shift F       Additive OKLCH chroma nudge, -0.12..0.12
+          --hue-shift F          Hue rotation in degrees, -180..180
+          --shift-a F            OKLab green (-) to red (+) tint, -0.15..0.15
+          --shift-b F            OKLab blue (-) to yellow (+) tint, -0.15..0.15
+          --toward #hex          Pull colors toward this color in OKLab
+          --toward-amount F      Blend factor toward --toward, 0..1
+          --surface-spread F     Widen (+) or narrow (-) the four surface layer steps, -0.8..1
+          --bake                 Commit the shift into the palette and zero the sliders
+          --enforce-contrast     Lift unlocked failing keys to the contrast minimums
+          --min-fg-contrast F    Foreground minimum with --enforce-contrast (default 7)
+          --min-ansi-contrast F  Accent, muted and ANSI minimum (default 3)
+
+        Groups: surfaces = darker_background dark_background background lighter_background;
+        text = foreground bright_foreground light_foreground dark_foreground muted;
+        ui = accent selection selection_foreground cursor; ansi = red..bright_magenta.
+        """
+        "reset" | "reset-shifts" => """
+        Usage: aether reset [--group <name>] [--reload] [--json]
+
+        Zeroes one group's shift, or every group's without --group.
+        --reload discards unsaved edits and reloads colors.toml from disk.
+        """
+        "variants" | "variant" | "push-variants" | "select-variant" => """
+        Usage:
+        aether variants [--json]
+        aether variant select <name> [--json]
+        aether variant pin <name> [--desc text] [--json]
+        aether variant push --name <n> [--desc d] [--mode m] [k=#hex]... [--select] [--replace] [--json]
+        aether variant push --file <variants.json|-> [--select <name>] [--replace] [--json]
+
+        Pushed colors are partial: omitted keys inherit the current palette.
+        --replace drops existing variants other than Original. --select activates it.
+        A file holds [{"name":"Dusk","mode":"dark","colors":{"accent":"#c59be8"}}].
+        """
+        "lock" | "unlock" | "set-locked" => """
+        Usage:
+        aether lock <key>... [--json]
+        aether unlock <key>... [--json]
+        aether set-locked <key=true|false>... [--json]
+        """
+        "wallpaper" | "set-wallpaper" => "Usage: aether wallpaper <image-path> [--json]"
+        "audit" | "audit-palette" => """
+        Usage: aether audit [theme|path] [--fix] [--min-de F] [--min-fg-contrast F] [--min-ansi-contrast F] [--json]
+
+        Audits the live editor, or a theme on disk without changing the editor.
+        Checks contrast against background (foreground default 7, accent/muted/ANSI
+        default 3), CIELAB dE76 separation (default 10), bluish keys and surface steps.
+        --fix lifts unlocked failing keys in the live editor; locked keys keep failing.
+        """
+        "override-apps" | "list-override-apps" => "Usage: aether override-apps [--json]"
+        "override" | "set-app-overrides" => """
+        Usage: aether override <app> [key=#rrggbb|key=]... [--clear] [--json]
+
+        Overrides colors.toml keys for one app (see `aether override-apps`).
+        key= removes one override, --clear drops the app's overrides first.
+        The app's file is written into the theme folder on `aether save`.
+        """
+        "extract" | "extract-from-wallpaper" => """
+        Usage: aether extract [image-path] [--mode <style>] [--light|--dark] [--name <variant>] [--headless] [--json]
+
+        Builds a palette from the image (default: the active wallpaper) and adds it
+        as a new selected variant. Nothing is saved. --headless prints it instead.
+        Styles: normal muted pastel material bright colorful monochromatic analogous
+        complementary split-complementary triadic tetradic earthtone forest ocean
+        sunset fire midnight aurora neon vaporwave high-contrast duotone.
+        """
+        "save" | "save-theme" => """
+        Usage: aether save [--path <colors.toml|dir>] [--backup] [--apply] [--json]
+
+        Writes the live palette into colors.toml, keeping comments and key order,
+        and renders app overrides into their files. --backup archives the old
+        colors.toml, --apply also applies the theme to the desktop.
+        """
+        "preview" | "apply-preview" => """
+        Usage: aether preview [--revert] [--json]
+
+        Applies the draft palette to the desktop without touching colors.toml.
+        --revert restores the previous desktop theme.
+        """
+        _ => usage()
+    }
+    text.trim_end()
+}

@@ -1,0 +1,53 @@
+namespace aether.cli
+
+test "themes and audit read installed themes" {
+    provide {
+        std.sys.MemFs, std.sys.Env.Test, std.sys.Stdio.Null, std.sys.Unix.Live, std.sys.Net.Live, std.sys.Poll.Live
+    } {
+        std.sys.Env.Test.set("HOME", "/home/ana")
+        std.sys.Env.Test.set("OMARCHY_PATH", "/omarchy")
+        std.sys.Fs.make_dir_all("/home/ana/.config/omarchy/themes/cream")?
+        std.sys.Fs.make_dir_all("/home/ana/.local/state/omarchy/current")?
+        std.sys.Fs.make_dir_all("/omarchy/themes/old-kitty")?
+        std.sys.write_text("/home/ana/.local/state/omarchy/current/theme.name", "cream\n")?
+        std.sys.write_text(
+            "/home/ana/.config/omarchy/themes/cream/colors.toml",
+            """
+            # Cream
+            #
+            # A warm theme for reading. It has more to say.
+            mode = "light"
+            bg = "#F5E2B9" # paper
+            foreground = "#3b352c"
+            accent = '#9b6d00'
+            red = "#b83a2d"
+            """,
+        )?
+        std.sys.write_text("/omarchy/themes/old-kitty/kitty.conf", "background #101418\nforeground #d0d4d8\ncolor4 #5588cc\n")?
+
+        let themes = """
+            * cream                    light stock bg=#F5E2B9 fg=#3b352c accent=#9b6d00 — A warm theme for reading
+              old-kitty                dark  stock bg=#101418 fg=#d0d4d8 accent=#5588cc [ro]
+            """
+        assert run(["themes"])? == themes.trim_end()
+        let audit = """
+            Audit ISSUES: fg #3b352c on bg #f5e2b9 -> 9.51:1 (AAA) | fg lum 3.7%
+              Close pairs (2):
+                - darker_background (#7b715d) vs bright_foreground (#6c6861)  dE=8.9
+                - dark_background (#b8aa8b) vs selection (#d0c09d)  dE=8.4
+            """
+        assert run(["audit", "cream"])? == audit.trim_end()
+        assert (try run(["audit", "nope"])) == Result.Err(aether.Failure { message: "theme \"nope\" not found" })
+    }
+}
+
+test "extract builds a theme from a real wallpaper" {
+    provide { std.sys.Host } {
+        let wallpaper = "../crates/aether-app/fixtures/heavy-cream/wallpaper.jpg"
+        let out = run(["extract", wallpaper, "--headless", "--mode", "sunset", "--light"])?
+        let lines = out.lines()
+        assert lines.len() == 27
+        assert std.text.join(lines.slice(0, 8), " ")
+            == "accent = #8e3b1f background = #ffebe6 blue = #8e3b1f bright_blue = #ba5b37 bright_cyan = #cd7d1e bright_foreground = #664d5a bright_green = #c57713 bright_magenta = #c0613c"
+    }
+}

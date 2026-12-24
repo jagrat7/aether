@@ -1,0 +1,12 @@
+namespace aether
+
+pub fn main() -> u8 needs { std.sys.Host } {
+    try {
+        let out = aether.cli.run(std.os.args())?
+        if !out.is_empty() { std.sys.Stdio.write_out("$out\n")? }
+        0
+    } catch {
+        Failure { message } => { std.sys.Stdio.eprintln("aether: $message"); 1 }
+        std.sys.IoError { .. } => 1
+    }
+}
