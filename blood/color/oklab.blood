@@ -1,0 +1,103 @@
+namespace aether.color
+
+@derive(Copy, Eq)
+pub struct Lab { l: f64, a: f64, b: f64 }
+
+/// Lightness, chroma, and hue in degrees.
+@derive(Copy, Eq)
+pub struct Lch { l: f64, c: f64, h: f64 }
+
+pub fn srgb_to_linear(c: f64) -> f64 {
+    if c <= 0.04045 { c / 12.92 } else { ((c + 0.055) / 1.055).pow(2.4) }
+}
+
+priv fn linear_to_srgb(c: f64) -> f64 {
+    if c <= 0.0031308 { 12.92 * c } else { 1.055 * c.pow(1.0 / 2.4) - 0.055 }
+}
+
+pub fn Lab.from_rgb(c: Rgb) -> Lab {
+    let r = srgb_to_linear(c.r / 255.0)
+    let g = srgb_to_linear(c.g / 255.0)
+    let b = srgb_to_linear(c.b / 255.0)
+    let l = (0.4122214708 * r + 0.5363325363 * g + 0.0514459929 * b).cbrt()
+    let m = (0.2119034982 * r + 0.6806995451 * g + 0.1073969566 * b).cbrt()
+    let s = (0.0883024619 * r + 0.2164557844 * g + 0.6952417517 * b).cbrt()
+    Lab {
+        l: 0.2104542553 * l + 0.7936177850 * m - 0.0040720468 * s,
+        a: 1.9779984951 * l - 2.4285922050 * m + 0.4505937099 * s,
+        b: 0.0259040371 * l + 0.7827717662 * m - 0.8086757660 * s,
+    }
+}
+
+pub fn Lab.from_hex(hex: str) -> Lab { Lab.from_rgb(Rgb.from_hex(hex)) }
+
+pub fn Lch.from_hex(hex: str) -> Lch { Lab.from_hex(hex).to_lch() }
+
+pub fn Lab.to_lch(c: Lab) -> Lch {
+    let h = std.f64.atan2(c.b, c.a) * 180.0 / std.f64.PI
+    Lch {
+        l: c.l,
+        c: (c.a * c.a + c.b * c.b).sqrt(),
+        h: if h < 0.0 { h + 360.0 } else { h },
+    }
+}
+
+pub fn Lch.to_lab(c: Lch) -> Lab {
+    let angle = c.h * std.f64.PI / 180.0
+    Lab { l: c.l, a: c.c * angle.cos(), b: c.c * angle.sin() }
+}
+
+priv fn linear_rgb(c: Lab) -> Rgb {
+    let l = c.l + 0.3963377774 * c.a + 0.2158037573 * c.b
+    let m = c.l - 0.1055613458 * c.a - 0.0638541728 * c.b
+    let s = c.l - 0.0894841775 * c.a - 1.2914855480 * c.b
+    let l3 = l * l * l
+    let m3 = m * m * m
+    let s3 = s * s * s
+    Rgb {
+        r: 4.0767416621 * l3 - 3.3077115913 * m3 + 0.2309699292 * s3,
+        g: -1.2684380046 * l3 + 2.6097574011 * m3 - 0.3413193965 * s3,
+        b: -0.0041960863 * l3 - 0.7034186147 * m3 + 1.7076147010 * s3,
+    }
+}
+
+priv fn in_gamut(c: Rgb) -> bool {
+    let low = -1e-6
+    let high = 1.0 + 1e-6
+    c.r >= low && c.r <= high && c.g >= low && c.g <= high && c.b >= low && c.b <= high
+}
+
+priv fn screen_channel(linear: f64) -> f64 {
+    (linear_to_srgb(linear.clamp(0.0, 1.0)) * 255.0).round()
+}
+
+/// Clips each channel that falls outside the screen's range.
+pub fn Lab.to_hex(c: Lab) -> str {
+    let linear = linear_rgb(c)
+    Rgb.to_hex(Rgb { r: screen_channel(linear.r), g: screen_channel(linear.g), b: screen_channel(linear.b) })
+}
+
+pub fn Lch.to_hex(c: Lch) -> str { c.to_lab().to_hex() }
+
+/// Lowers chroma until the screen can show the color, keeping its lightness and hue.
+pub fn Lab.to_hex_in_gamut(c: Lab) -> str {
+    if c.l <= 0.0 { return "#000000" }
+    if c.l >= 1.0 { return "#ffffff" }
+    if in_gamut(linear_rgb(c)) { return c.to_hex() }
+    let low = 0.0
+    let high = 1.0
+    for _ in 0..24 {
+        let mid = (low + high) * 0.5
+        if in_gamut(linear_rgb(Lab { a: c.a * mid, b: c.b * mid, ..c })) { low = mid } else { high = mid }
+    }
+    Lab { a: c.a * low, b: c.b * low, ..c }.to_hex()
+}
+
+pub fn Lch.to_hex_in_gamut(c: Lch) -> str { c.to_lab().to_hex_in_gamut() }
+
+pub fn Lab.distance(x: Lab, y: Lab) -> f64 {
+    let dl = x.l - y.l
+    let da = x.a - y.a
+    let db = x.b - y.b
+    (dl * dl + da * da + db * db).sqrt()
+}

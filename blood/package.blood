@@ -1,0 +1,7 @@
+Package {
+    name: "aether"
+    version: "0.2.0"
+    entry: "aether.main"
+    deps: [Dep { name: "image", source: .Blood }]
+    toolchain: "0.0.20"
+}
