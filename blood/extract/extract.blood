@@ -1,0 +1,109 @@
+namespace aether.extract
+
+priv const MAX_SIDE: u32 = 16_384
+priv const MAX_PIXELS: u64 = 40_000_000
+/// PNGs saved in 8 KB pieces reach thousands of chunks at wallpaper sizes.
+priv const MAX_CHUNKS: u64 = 65_536
+
+/// A color and the percentage of the image it stands for.
+@derive(std.Json, Eq)
+pub struct WeightedColor {
+    hex: str
+    weight: u64
+}
+
+pub fn is_image_file(path: str) -> bool {
+    let name = std.text.ascii_lower_str(path)
+    for extension in [".jpg", ".jpeg", ".png", ".gif", ".webp", ".bmp"] {
+        if name.ends_with(extension) { return true }
+    }
+    false
+}
+
+/// Reads and samples the image at `path`.
+pub fn load(path: str) -> Vec<aether.color.Rgb> needs { std.sys.Fs } fails { aether.Failure } {
+    if !is_image_file(path) { aether.fail_with("unsupported image file: $path")? }
+    let bytes = std.sys.Fs.read(path) catch {
+        std.sys.IoError { .. } => fail aether.Failure { message: "color extraction failed: could not open $path" }
+    }
+    decode_and_sample(bytes)?
+}
+
+/// Drops anything after a PNG's end marker, which other viewers ignore and `image` refuses.
+priv fn without_trailing_bytes(bytes: [u8]) -> [u8] {
+    if bytes.len() < 8 || bytes[1] != 'P' || bytes[2] != 'N' || bytes[3] != 'G' { return bytes }
+    let at: u64 = 8
+    while at + 12 <= bytes.len() {
+        let len = (bytes[at].to_u64() << 24) | (bytes[at + 1].to_u64() << 16) | (bytes[at + 2].to_u64() << 8) | bytes[at + 3].to_u64()
+        let is_end = bytes[at + 4] == 'I' && bytes[at + 5] == 'E' && bytes[at + 6] == 'N' && bytes[at + 7] == 'D'
+        at += 12 + len
+        if is_end && at <= bytes.len() { return bytes[0..at] }
+    }
+    bytes
+}
+
+priv fn decode_and_sample(file: [u8]) -> Vec<aether.color.Rgb> fails { aether.Failure } {
+    let bytes = without_trailing_bytes(file)
+    let caps = image.Caps { max_pixels: MAX_PIXELS, max_chunks: MAX_CHUNKS }
+    try {
+        let header = image.inspect(bytes, caps)?
+        if header.w > MAX_SIDE || header.h > MAX_SIDE { fail image.Error.PixelLimit { w: header.w, h: header.h } }
+        sample(image.decode(bytes, caps)?)
+    } catch {
+        image.Error.PixelLimit { w, h } => fail aether.Failure { message: "color extraction failed: unsafe image dimensions ${w}x$h" }
+        image.Error.Malformed => fail aether.Failure { message: "color extraction failed: the image is damaged" }
+        image.Error.Unsupported => fail aether.Failure { message: "color extraction failed: unsupported image format" }
+    }
+}
+
+/// The image's main colors, largest first, with weights that add up to 100.
+pub fn dominant(samples: Vec<aether.color.Rgb>, count: u64) -> Vec<WeightedColor> fails { aether.Failure } {
+    if samples.is_empty() { aether.fail_with("not enough colors extracted from image")? }
+    let clusters = median_cut([aether.color.Lab.from_rgb(c) for c in samples], count)
+    sort_by_count(mut clusters)
+    let merged: Vec<Cluster> = []
+    for cluster in clusters {
+        let lab = aether.color.Lab.from_hex(cluster.hex)
+        let twin = merged.find_index { other => lab.distance(aether.color.Lab.from_hex(other.hex)) < 0.02 }
+        if twin is .Some(i) { merged[i].count += cluster.count } else { merged.push(cluster.clone()) }
+    }
+    sort_by_count(mut merged)
+    let total: u64 = 0
+    for cluster in merged { total += cluster.count }
+    let out = [WeightedColor { hex: c.hex.clone(), weight: c.count * 100 / total } for c in merged]
+    let left: u64 = 100
+    for color in out { left -= color.weight }
+    let order = [i for i in 0..merged.len()]
+    order.sort_by { a, b => (merged[b].count * 100 % total).cmp(merged[a].count * 100 % total) }
+    for i in 0..left { out[order[i]].weight += 1 }
+    out
+}
+
+/// An image's colors with vivid ones counted extra, ready for any `Mode`.
+pub struct Colors {
+    priv hexes: Vec<str>
+    priv weights: Vec<f64>
+}
+
+pub fn Colors.from_samples(samples: Vec<aether.color.Rgb>) -> Colors fails { aether.Failure } {
+    if samples.len() < 100 { aether.fail_with("not enough colors extracted from image")? }
+    let boosted: Vec<aether.color.Lab> = Vec.with_capacity(samples.len() * 2)
+    for c in samples {
+        let lab = aether.color.Lab.from_rgb(c)
+        let chroma = (lab.a * lab.a + lab.b * lab.b).sqrt()
+        let copies: u64 = if chroma > 0.04 { 1 + ((chroma - 0.04) / 0.16 * 3.0).round().clamp(1.0, 3.0).to_u64() } else { 1 }
+        for _ in 0..copies { boosted.push(lab) }
+    }
+    let clusters = median_cut(move boosted, 48)
+    if clusters.len() < 8 { aether.fail_with("not enough colors extracted from image")? }
+    sort_by_count(mut clusters)
+    let total: u64 = 0
+    for cluster in clusters { total += cluster.count }
+    Colors {
+        hexes: [c.hex.clone() for c in clusters],
+        weights: [c.count.to_f64() / total.to_f64() for c in clusters],
+    }
+}
+
+/// Sixteen terminal colors in `mode`.
+pub fn Colors.palette(c: Colors, mode: Mode, light: bool) -> Vec<str> { mode.palette(c.hexes, c.weights, light) }

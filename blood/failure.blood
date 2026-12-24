@@ -1,0 +1,7 @@
+namespace aether
+
+/// Why a command stopped, worded for the person who ran it.
+@derive(Eq, Show)
+pub struct Failure { message: str }
+
+pub fn fail_with(message: str) fails { Failure } { fail Failure { message: message.clone() } }

@@ -1,0 +1,79 @@
+namespace aether.extract
+
+@derive(Copy)
+priv struct Step { turn: f64, chroma: f64, lift: f64 }
+
+priv fn step(turn: f64, chroma: f64, lift: f64) -> Step { Step { turn, chroma, lift } }
+
+priv fn steps(mode: Mode) -> [Step; 6] {
+    match mode {
+        .Complementary => [
+            step(-8.0, 0.14, -0.06), step(172.0, 0.14, -0.04), step(0.0, 0.11, 0.04),
+            step(180.0, 0.11, 0.02), step(8.0, 0.16, 0.08), step(188.0, 0.16, 0.06),
+        ]
+        .Triadic => [
+            step(0.0, 0.13, 0.05), step(120.0, 0.13, 0.05), step(240.0, 0.13, 0.05),
+            step(0.0, 0.16, -0.07), step(120.0, 0.16, -0.07), step(240.0, 0.16, -0.07),
+        ]
+        .SplitComplementary => [
+            step(0.0, 0.14, 0.05), step(150.0, 0.13, 0.05), step(210.0, 0.13, 0.05),
+            step(0.0, 0.17, -0.06), step(150.0, 0.16, -0.06), step(210.0, 0.16, -0.06),
+        ]
+        .Tetradic => [
+            step(0.0, 0.12, 0.04), step(90.0, 0.12, -0.02), step(180.0, 0.12, 0.04),
+            step(270.0, 0.12, -0.02), step(0.0, 0.15, 0.10), step(180.0, 0.15, 0.10),
+        ]
+        _ => [
+            step(0.0, 0.09, -0.10), step(180.0, 0.09, -0.10), step(0.0, 0.09, 0.04),
+            step(180.0, 0.09, 0.04), step(0.0, 0.09, 0.14), step(180.0, 0.09, 0.14),
+        ]
+    }
+}
+
+priv fn scheme(mode: Mode, colors: Vec<str>, light: bool) -> Vec<str> {
+    let hue = dominant_hue(colors)
+    let duotone = mode is .Duotone
+    let p: Vec<str> = Vec.filled(16, "")
+    let base: f64 = 0.0
+    if light {
+        base = if duotone { 0.50 } else { 0.48 }
+        p[0] = if duotone { lch_hex(0.97, 0.008, hue) } else { lch_hex(0.96, 0.012, hue) }
+        p[7] = if duotone { lch_hex(0.20, 0.025, hue) } else { lch_hex(0.22, 0.04, hue) }
+    } else {
+        base = if duotone { 0.62 } else { 0.65 }
+        p[0] = if duotone { lch_hex(0.12, 0.018, hue) } else { lch_hex(0.13, 0.022, hue) }
+        p[7] = if duotone { lch_hex(0.90, 0.020, hue) } else { lch_hex(0.88, 0.025, hue) }
+    }
+    let plan = steps(mode)
+    for i in 0..6 {
+        let l = (base + plan[i].lift).clamp(0.30, 0.85)
+        p[i + 1] = lch_hex(l, plan[i].chroma, (hue + plan[i].turn + 360.0) % 360.0)
+    }
+    finish(mut p)
+    p
+}
+
+priv fn analogous(colors: Vec<str>, light: bool) -> Vec<str> {
+    let hue = dominant_hue(colors)
+    let (darkest, lightest) = extremes(colors)
+    let low = aether.color.Lab.from_hex(colors[darkest]).l
+    let high = aether.color.Lab.from_hex(colors[lightest]).l
+    let p: Vec<str> = Vec.filled(16, "")
+    p[0] = if light { lch_hex(high.max(0.92), 0.02, hue) } else { lch_hex(low.min(0.16), 0.03, hue) }
+    p[7] = if light { lch_hex((low + 0.05).min(0.28), 0.04, hue) } else { lch_hex((high - 0.05).max(0.88), 0.025, hue) }
+    let plan: [Step; 6] = [
+        step(-30.0, 0.10, -0.06), step(-18.0, 0.13, 0.04), step(-6.0, 0.09, -0.04),
+        step(6.0, 0.14, 0.06), step(18.0, 0.10, -0.05), step(30.0, 0.12, 0.05),
+    ]
+    let base = if light { 0.50 } else { 0.62 }
+    for i in 0..6 {
+        let slot_hue = (hue + plan[i].turn + 360.0) % 360.0
+        let l = base + plan[i].lift
+        let bright = if light { (l - 0.10).clamp(0.20, 0.70) } else { (l + 0.10).clamp(0.30, 0.92) }
+        p[i + 1] = lch_hex(l.clamp(0.30, 0.85), plan[i].chroma, slot_hue)
+        p[i + 9] = lch_hex(bright, plan[i].chroma + 0.02, slot_hue)
+    }
+    p[8] = comment_gray(p[0])
+    p[15] = if light { lch_hex(0.10, 0.04, hue) } else { lch_hex(0.97, 0.015, hue) }
+    p
+}

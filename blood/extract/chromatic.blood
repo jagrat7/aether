@@ -1,0 +1,183 @@
+namespace aether.extract
+
+priv fn mostly_one_hue(colors: Vec<str>, weights: Vec<f64>) -> bool {
+    let gray = 0.0
+    let vivid = 0.0
+    let sin = 0.0
+    let cos = 0.0
+    for i in 0..colors.len() {
+        let c = aether.color.Lch.from_hex(colors[i])
+        if c.c < 0.04 {
+            gray += weights[i]
+            continue
+        }
+        let angle = c.h * std.f64.PI / 180.0
+        vivid += weights[i]
+        sin += angle.sin() * weights[i]
+        cos += angle.cos() * weights[i]
+    }
+    let total = gray + vivid
+    total > 0.0 && (vivid / total < 0.06 || (sin * sin + cos * cos).sqrt() / vivid > 0.85)
+}
+
+priv fn weight_at(weights: Vec<f64>, i: u64) -> f64 { weights.get(i) ?? 0.0 }
+
+priv fn by_lightness(colors: Vec<str>, count: u64, weights: Vec<f64>, lightest: bool, used: Vec<bool>) -> u64 {
+    let best: u64 = 0
+    let best_score = std.f64.NEG_INFINITY
+    for i in 0..count {
+        if used[i] { continue }
+        let l = aether.color.Lab.from_hex(colors[i]).l
+        let score = (if lightest { l } else { 1.0 - l }) + 0.6 * weight_at(weights, i)
+        if score > best_score {
+            best_score = score
+            best = i
+        }
+    }
+    best
+}
+
+priv fn background_from(hex: str, light: bool) -> str {
+    let c = aether.color.Lch.from_hex(hex)
+    if light && c.l < 0.85 { return lch_hex(0.94, c.c.min(0.04), c.h) }
+    if !light && c.l > 0.20 { return lch_hex(0.12, c.c.min(0.05), c.h) }
+    hex.clone()
+}
+
+priv fn foreground_from(colors: Vec<str>, weights: Vec<f64>, light: bool, bg: str, mut used: Vec<bool>) -> str {
+    let first = by_lightness(colors, colors.len(), weights, !light, used)
+    let best = first
+    let ratio = aether.color.contrast_ratio(bg, colors[first])
+    if ratio < MIN_FG_CONTRAST {
+        for i in 0..colors.len() {
+            if used[i] { continue }
+            let candidate = aether.color.contrast_ratio(bg, colors[i])
+            if candidate > ratio {
+                best = i
+                ratio = candidate
+            }
+        }
+        if best == first || ratio < MIN_CONTRAST {
+            let lab = aether.color.Lab.from_hex(colors[first])
+            lab.l = if is_dark(bg) { 0.97 } else { 0.05 }
+            return lab.to_hex()
+        }
+    }
+    used[best] = true
+    colors[best].clone()
+}
+
+priv fn misfit(c: aether.color.Lch, hue: f64, light: bool) -> f64 {
+    let chroma = if c.c < 0.035 { 80.0 }
+        else if c.c < 0.05 { 40.0 }
+        else if c.c < 0.06 { 15.0 }
+        else if c.c <= 0.20 { 0.0 }
+        else { (c.c - 0.20) * 50.0 }
+    let ideal = if light { 0.45 } else { 0.60 }
+    let lightness = if c.l < 0.25 { (0.25 - c.l) * 200.0 }
+        else if c.l > 0.87 { (c.l - 0.87) * 150.0 }
+        else { (c.l - ideal).abs() * 20.0 }
+    hue_distance(c.h, hue) * 2.0 + chroma + lightness
+}
+
+priv fn best_match(hue: f64, colors: Vec<str>, used: Vec<bool>, light: bool) -> (u64, f64) {
+    let best: u64 = 0
+    let best_misfit = std.f64.INFINITY
+    for i in 0..colors.len() {
+        if used[i] { continue }
+        let candidate = misfit(aether.color.Lch.from_hex(colors[i]), hue, light)
+        if candidate < best_misfit {
+            best = i
+            best_misfit = candidate
+        }
+    }
+    (best, best_misfit)
+}
+
+priv fn from_image(colors: Vec<str>, weights: Vec<f64>, light: bool) -> Vec<str> {
+    let used: Vec<bool> = Vec.filled(colors.len(), false)
+    let bg_index = by_lightness(colors, std.num.min(colors.len(), 12), weights, light, used)
+    let p: Vec<str> = Vec.filled(16, "")
+    p[0] = background_from(colors[bg_index], light)
+    used[bg_index] = true
+    p[7] = foreground_from(colors, weights, light, p[0], mut used)
+    for _ in 0..6 {
+        let slot: u64 = 0
+        let index: u64 = 0
+        let lowest = std.f64.INFINITY
+        for i in 0..6 {
+            if !p[i + 1].is_empty() { continue }
+            let (candidate, score) = best_match(ANSI_HUES[i], colors, used, light)
+            if score < lowest {
+                slot = i
+                index = candidate
+                lowest = score
+            }
+        }
+        if lowest == std.f64.INFINITY { break }
+        p[slot + 1] = colors[index].clone()
+        used[index] = true
+    }
+    for i in 1..7 {
+        if p[i].is_empty() { p[i] = colors[0].clone() }
+    }
+    p
+}
+
+priv fn hue_clusters(colors: Vec<str>, weights: Vec<f64>) -> Vec<f64> {
+    let sum: Vec<f64> = Vec.filled(12, 0.0)
+    let sin: Vec<f64> = Vec.filled(12, 0.0)
+    let cos: Vec<f64> = Vec.filled(12, 0.0)
+    for i in 0..colors.len() {
+        let c = aether.color.Lch.from_hex(colors[i])
+        if c.c < 0.04 { continue }
+        let bin = (c.h / 30.0).to_u64() % 12
+        let angle = c.h * std.f64.PI / 180.0
+        sum[bin] += weights[i]
+        sin[bin] += angle.sin() * weights[i]
+        cos[bin] += angle.cos() * weights[i]
+    }
+    let hues: Vec<f64> = []
+    for bin in 0..12 {
+        if sum[bin] >= 0.025 { hues.push((std.f64.atan2(sin[bin], cos[bin]) * 180.0 / std.f64.PI + 360.0) % 360.0) }
+    }
+    hues
+}
+
+priv fn nearest_hue(hues: Vec<f64>, hue: f64) -> Option<f64> {
+    let best: Option<f64> = .None
+    let distance = std.f64.INFINITY
+    for candidate in hues {
+        if hue_distance(candidate, hue) < distance {
+            best = .Some(candidate)
+            distance = hue_distance(candidate, hue)
+        }
+    }
+    best
+}
+
+priv fn chromatic(colors: Vec<str>, weights: Vec<f64>, light: bool) -> Vec<str> {
+    let p = from_image(colors, weights, light)
+    let min_chroma = (salient_chroma(colors) * 0.85).clamp(0.05, 0.16)
+    let hues = hue_clusters(colors, weights)
+    for i in 1..7 {
+        let c = aether.color.Lch.from_hex(p[i])
+        let is_gray = c.c < 0.03
+        let supported = hues.any({ hue => hue_distance(c.h, hue) <= 30.0 })
+        if is_gray || !supported {
+            if nearest_hue(hues, ANSI_HUES[i - 1]) is .Some(hue) { c.h = hue } else if is_gray { c.c = 0.0 }
+        }
+        if c.c > 0.0 && c.c < min_chroma { c.c = min_chroma }
+        p[i] = c.to_hex()
+    }
+    for i in 1..7 {
+        for j in (i + 1)..7 {
+            if aether.color.Lab.from_hex(p[i]).distance(aether.color.Lab.from_hex(p[j])) >= 0.05 { continue }
+            let c = aether.color.Lch.from_hex(p[j])
+            c.l = if light { (c.l - 0.10).clamp(0.20, 0.85) } else { (c.l + 0.10).clamp(0.30, 0.92) }
+            p[j] = c.to_hex()
+        }
+    }
+    finish(mut p)
+    p
+}

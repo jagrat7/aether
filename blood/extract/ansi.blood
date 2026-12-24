@@ -1,0 +1,93 @@
+namespace aether.extract
+
+priv const ANSI_HUES: [f64; 6] = [29.2, 139.1, 111.3, 266.7, 326.4, 194.8]
+priv const MIN_CONTRAST: f64 = 4.5
+priv const MIN_FG_CONTRAST: f64 = 7.0
+
+priv fn lch_hex(l: f64, c: f64, h: f64) -> str { aether.color.Lch { l, c, h }.to_hex() }
+
+priv fn gray(l: f64) -> str { lch_hex(l, 0.0, 0.0) }
+
+priv fn is_dark(hex: str) -> bool { aether.color.Lab.from_hex(hex).l < 0.5 }
+
+priv fn hue_turn(from: f64, to: f64) -> f64 { (to - from + 540.0) % 360.0 - 180.0 }
+
+priv fn hue_distance(a: f64, b: f64) -> f64 {
+    let difference = (a - b).abs()
+    if difference > 180.0 { 360.0 - difference } else { difference }
+}
+
+priv fn finish(mut p: Vec<str>) {
+    p[8] = comment_gray(p[0])
+    for i in 1..7 { p[i + 8] = brighter(p[i]) }
+    p[15] = brighter(p[7])
+    enforce_contrast(mut p, MIN_CONTRAST)
+}
+
+priv fn enforce_contrast(mut p: Vec<str>, minimum: f64) {
+    for i in 1..7 {
+        if aether.color.contrast_ratio(p[0], p[i]) < minimum {
+            let readable = with_contrast(p[i], p[0], minimum)
+            p[i + 8] = brighter(readable)
+            p[i] = move readable
+        }
+    }
+}
+
+priv fn brighter(hex: str) -> str {
+    let c = aether.color.Lch.from_hex(hex)
+    if c.l >= 0.78 {
+        return lch_hex((c.l + 0.04).min(0.94), (c.c + 0.04).max(c.c * 1.3).min(0.32), c.h)
+    }
+    let boost = ((0.92 - c.l) * 0.6).clamp(0.04, 0.12)
+    lch_hex((c.l + boost).min(0.92), (c.c * 1.1).min(0.30), c.h)
+}
+
+priv fn with_contrast(hex: str, bg: str, minimum: f64) -> str {
+    let c = aether.color.Lch.from_hex(hex)
+    let dark = is_dark(bg)
+    while (dark && c.l < 0.95) || (!dark && c.l > 0.05) {
+        c.l += if dark { 0.03 } else { -0.03 }
+        let candidate = c.to_hex()
+        if aether.color.contrast_ratio(bg, candidate) >= minimum { return candidate }
+    }
+    c.to_hex()
+}
+
+priv fn comment_gray(bg: str) -> str {
+    let c = aether.color.Lch.from_hex(bg)
+    let dark = c.l < 0.5
+    let l = if dark { (c.l + 0.30).min(1.0) } else { (c.l - 0.30).max(0.0) }
+    let hex = lch_hex(l, 0.01, c.h)
+    while aether.color.contrast_ratio(bg, hex) < 3.0 && ((dark && l < 0.95) || (!dark && l > 0.05)) {
+        l += if dark { 0.05 } else { -0.05 }
+        hex = lch_hex(l, 0.01, c.h)
+    }
+    hex
+}
+
+priv fn dominant_hue(colors: Vec<str>) -> f64 {
+    let best = aether.color.Lch { l: 0.0, c: 0.0, h: 0.0 }
+    for hex in colors {
+        let c = aether.color.Lch.from_hex(hex)
+        if c.c > best.c { best = c }
+    }
+    best.h
+}
+
+priv fn extremes(colors: Vec<str>) -> (u64, u64) {
+    let darkest: u64 = 0
+    let lightest: u64 = 0
+    for i in 0..colors.len() {
+        let l = aether.color.Lab.from_hex(colors[i]).l
+        if l < aether.color.Lab.from_hex(colors[darkest]).l { darkest = i }
+        if l >= aether.color.Lab.from_hex(colors[lightest]).l { lightest = i }
+    }
+    (darkest, lightest)
+}
+
+priv fn salient_chroma(colors: Vec<str>) -> f64 {
+    let chroma = [aether.color.Lch.from_hex(hex).c for hex in colors]
+    chroma.sort_by { a, b => order(a, b) }
+    chroma[(0.9 * (chroma.len() - 1).to_f64()).round().to_u64()]
+}
