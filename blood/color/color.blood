@@ -1,0 +1,116 @@
+namespace aether.color
+
+pub const KEYS: [str; 27] = [
+    "darker_background",
+    "dark_background",
+    "background",
+    "lighter_background",
+    "foreground",
+    "bright_foreground",
+    "light_foreground",
+    "dark_foreground",
+    "muted",
+    "accent",
+    "selection",
+    "selection_foreground",
+    "cursor",
+    "red",
+    "orange",
+    "yellow",
+    "green",
+    "cyan",
+    "blue",
+    "magenta",
+    "brown",
+    "bright_red",
+    "bright_yellow",
+    "bright_green",
+    "bright_cyan",
+    "bright_blue",
+    "bright_magenta",
+]
+
+@derive(Copy, Eq)
+pub enum Group { All, Surfaces, Text, Ui, Ansi }
+
+pub const GROUPS: [Group; 5] = [.All, .Surfaces, .Text, .Ui, .Ansi]
+
+pub fn Group.name(g: Group) -> str {
+    match g {
+        .All => "all"
+        .Surfaces => "surfaces"
+        .Text => "text"
+        .Ui => "ui"
+        .Ansi => "ansi"
+    }
+}
+
+/// The half-open range of `KEYS` this group covers.
+pub fn Group.span(g: Group) -> (u64, u64) {
+    match g {
+        .All => (0, 27)
+        .Surfaces => (0, 4)
+        .Text => (4, 9)
+        .Ui => (9, 13)
+        .Ansi => (13, 27)
+    }
+}
+
+pub fn is_hex(value: str) -> bool {
+    if (value.len() != 4 && value.len() != 7) || value.byte(0) != '#' { return false }
+    for i in 1..value.len() {
+        if hex_digit(value.byte(i)) is .None { return false }
+    }
+    true
+}
+
+priv fn hex_digit(c: u8) -> Option<u8> {
+    if c >= '0' && c <= '9' { return .Some(c - '0') }
+    if c >= 'a' && c <= 'f' { return .Some(c - 'a' + 10) }
+    if c >= 'A' && c <= 'F' { return .Some(c - 'A' + 10) }
+    .None
+}
+
+/// Red, green and blue from 0 to 255, not always whole numbers.
+@derive(Copy, Eq)
+pub struct Rgb { r: f64, g: f64, b: f64 }
+
+/// Black when `hex` is not a hex color.
+pub fn Rgb.from_hex(hex: str) -> Rgb {
+    let black = Rgb { r: 0.0, g: 0.0, b: 0.0 }
+    let start: u64 = if hex.starts_with("#") { 1 } else { 0 }
+    let digits: [u8; 6] = [0, 0, 0, 0, 0, 0]
+    let count = hex.len() - start
+    if count != 3 && count != 6 { return black }
+    for i in 0..count {
+        let .Some(digit) = hex_digit(hex.byte(start + i)) else { return black }
+        digits[i] = digit
+    }
+    if count == 3 {
+        return Rgb {
+            r: (digits[0] * 17).to_f64(),
+            g: (digits[1] * 17).to_f64(),
+            b: (digits[2] * 17).to_f64(),
+        }
+    }
+    Rgb {
+        r: (digits[0] * 16 + digits[1]).to_f64(),
+        g: (digits[2] * 16 + digits[3]).to_f64(),
+        b: (digits[4] * 16 + digits[5]).to_f64(),
+    }
+}
+
+pub fn Rgb.to_hex(c: Rgb) -> str {
+    let out = "#"
+    push_hex_byte(mut out, c.r)
+    push_hex_byte(mut out, c.g)
+    push_hex_byte(mut out, c.b)
+    out
+}
+
+priv fn push_hex_byte(mut out: str, value: f64) {
+    let digits = "0123456789abcdef"
+    let byte = value.round().clamp(0.0, 255.0).to_u64()
+    out.push(digits[byte / 16..byte / 16 + 1])
+    out.push(digits[byte % 16..byte % 16 + 1])
+}

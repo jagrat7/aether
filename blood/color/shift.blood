@@ -1,0 +1,86 @@
+namespace aether.color
+
+@derive(std.Json, Eq)
+@std.Json(rename_all: "camelCase")
+pub struct Shift {
+    lightness: f64 = 0.0
+    chroma_scale: f64 = 0.0
+    chroma_shift: f64 = 0.0
+    shift_a: f64 = 0.0
+    shift_b: f64 = 0.0
+    hue_shift: f64 = 0.0
+    toward_hex: str = ""
+    toward_amount: f64 = 0.0
+    surface_spread: f64 = 0.0
+}
+
+pub fn Shift.is_zero(s: Shift) -> bool {
+    s.lightness == 0.0
+        && s.chroma_scale == 0.0
+        && s.chroma_shift == 0.0
+        && s.shift_a == 0.0
+        && s.shift_b == 0.0
+        && s.hue_shift == 0.0
+        && (s.toward_hex.is_empty() || s.toward_amount == 0.0)
+        && s.surface_spread == 0.0
+}
+
+pub fn Shift.apply(s: Shift, hex: str) -> str {
+    if !is_hex(hex) || s.is_zero() { return hex.clone() }
+    let lch = Lch.from_hex(hex)
+    if s.hue_shift != 0.0 { lch.h = (lch.h + s.hue_shift + 3600.0) % 360.0 }
+    lch.c = (lch.c * (1.0 + s.chroma_scale)).max(0.0)
+    lch.c = (lch.c + s.chroma_shift).max(0.0)
+    let lab = lch.to_lab()
+    if s.lightness != 0.0 { lab.l = (lab.l + s.lightness).clamp(0.0, 1.0) }
+    lab.a += s.shift_a
+    lab.b += s.shift_b
+    if s.toward_amount > 0.0 && is_hex(s.toward_hex) {
+        let target = Lab.from_hex(s.toward_hex)
+        let t = s.toward_amount.min(1.0)
+        lab.l += (target.l - lab.l) * t
+        lab.a += (target.a - lab.a) * t
+        lab.b += (target.b - lab.b) * t
+    }
+    lab.to_hex_in_gamut()
+}
+
+priv fn spread_surfaces(mut colors: aether.Table<str>, spread: f64, locked: aether.Table<bool>) {
+    let background = colors.text("background")
+    if spread == 0.0 || !is_hex(background) { return }
+    let bg = Lab.from_hex(background)
+    let factor = (1.0 + spread).max(0.1)
+    for key in ["darker_background", "dark_background", "lighter_background"] {
+        let hex = colors.text(key)
+        if locked.is_on(key) || !is_hex(hex) { continue }
+        let lab = Lab.from_hex(hex)
+        let moved = Lab {
+            l: (bg.l + (lab.l - bg.l) * factor).clamp(0.0, 1.0),
+            a: bg.a + (lab.a - bg.a) * factor,
+            b: bg.b + (lab.b - bg.b) * factor,
+        }
+        colors.insert(key, moved.to_hex_in_gamut())
+    }
+}
+
+/// Applies each group's shift in `GROUPS` order, so later groups build on earlier ones.
+pub fn apply_shifts(
+    base: aether.Table<str>,
+    shifts: aether.Table<Shift>,
+    locked: aether.Table<bool>,
+) -> aether.Table<str> {
+    let colors = base.clone()
+    for group in GROUPS {
+        let .Some(shift) = shifts.get_view(group.name()) else { continue }
+        if shift.is_zero() { continue }
+        let span = group.span()
+        for i in span.0..span.1 {
+            let key = KEYS[i]
+            if colors.contains(key) && !locked.is_on(key) {
+                colors.insert(key, shift.apply(colors.text(key)))
+            }
+        }
+        if group is .All || group is .Surfaces { spread_surfaces(mut colors, shift.surface_spread, locked) }
+    }
+    colors
+}

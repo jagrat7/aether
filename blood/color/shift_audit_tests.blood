@@ -1,0 +1,37 @@
+namespace aether.color
+
+priv const FIXTURE: str = "../crates/aether-core/tests/fixtures/go-shift-audit.json"
+
+@derive(std.Json)
+priv struct Fixture {
+    name: str
+    colors: aether.Table<str>
+    audit: AuditReport
+    cases: Vec<Case>
+}
+
+@derive(std.Json)
+priv struct Case {
+    name: str
+    shifts: aether.Table<Shift>
+    locked: aether.Table<bool>
+    result: aether.Table<str>
+    audit: AuditReport
+}
+
+test "shifts and audits match every recorded case" {
+    provide { std.sys.Host } {
+        let fixtures: Vec<Fixture> = std.json.decode(std.sys.Fs.read_text(FIXTURE)?)?
+        let cases: u64 = 0
+        for fixture in fixtures {
+            assert audit(fixture.colors, AuditOptions {}) == fixture.audit
+            for case in fixture.cases {
+                let shifted = apply_shifts(fixture.colors, case.shifts, case.locked)
+                assert shifted == case.result
+                assert audit(shifted, AuditOptions {}) == case.audit
+                cases += 1
+            }
+        }
+        assert cases > 0
+    }
+}

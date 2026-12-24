@@ -1,0 +1,194 @@
+namespace aether.color
+
+@derive(Copy, std.Json)
+pub struct AuditOptions {
+    min_de: f64 = 10.0
+    min_fg_contrast: f64 = 7.0
+    min_ansi_contrast: f64 = 3.0
+}
+
+priv fn AuditOptions.minimum(o: AuditOptions, key: str) -> f64 {
+    if key == "foreground" { o.min_fg_contrast } else { o.min_ansi_contrast }
+}
+
+priv fn AuditOptions.normalized(o: AuditOptions) -> AuditOptions {
+    let defaults = AuditOptions {}
+    AuditOptions {
+        min_de: if o.min_de > 0.0 { o.min_de } else { defaults.min_de },
+        min_fg_contrast: if o.min_fg_contrast > 0.0 { o.min_fg_contrast } else { defaults.min_fg_contrast },
+        min_ansi_contrast: if o.min_ansi_contrast > 0.0 { o.min_ansi_contrast } else { defaults.min_ansi_contrast },
+    }
+}
+
+@derive(std.Json, Eq)
+pub struct ContrastCheck {
+    key: str
+    hex: str
+    ratio: f64
+    threshold: f64
+    grade: str
+    pass: bool
+}
+
+@derive(std.Json, Eq)
+@std.Json(rename_all: "camelCase")
+pub struct ClosePair {
+    key_a: str
+    hex_a: str
+    key_b: str
+    hex_b: str
+    delta_e: f64
+}
+
+@derive(std.Json, Eq)
+@std.Json(rename_all: "camelCase")
+pub struct SurfaceStep {
+    from: str
+    to: str
+    delta_l: f64
+    delta_e: f64
+}
+
+@derive(std.Json, Eq)
+@std.Json(rename_all: "camelCase")
+pub struct AuditReport {
+    background_hex: str = ""
+    background_luminance: f64 = 0.0
+    foreground_hex: str = ""
+    foreground_luminance: f64 = 0.0
+    foreground_contrast: f64 = 0.0
+    foreground_grade: str = ""
+    checks: Vec<ContrastCheck> = []
+    failing_contrast: Vec<ContrastCheck> = []
+    close_pairs: Vec<ClosePair> = []
+    bluish_keys: Vec<str> = []
+    surface_steps: Vec<SurfaceStep> = []
+    pass: bool = false
+}
+
+priv fn cielab_curve(t: f64) -> f64 {
+    if t > 0.008856 { t.cbrt() } else { 7.787 * t + 16.0 / 116.0 }
+}
+
+priv fn cielab(hex: str) -> Lab {
+    let c = Rgb.from_hex(hex)
+    let r = srgb_to_linear(c.r / 255.0)
+    let g = srgb_to_linear(c.g / 255.0)
+    let b = srgb_to_linear(c.b / 255.0)
+    let x = cielab_curve((0.4124 * r + 0.3576 * g + 0.1805 * b) / 0.95047)
+    let y = cielab_curve(0.2126 * r + 0.7152 * g + 0.0722 * b)
+    let z = cielab_curve((0.0193 * r + 0.1192 * g + 0.9505 * b) / 1.08883)
+    Lab { l: 116.0 * y - 16.0, a: 500.0 * (x - y), b: 200.0 * (y - z) }
+}
+
+/// CIE76 difference: about 2 is just noticeable, 10 is clear at a glance.
+pub fn delta_e76(a: str, b: str) -> f64 { cielab(a).distance(cielab(b)) }
+
+pub fn relative_luminance(hex: str) -> f64 {
+    let c = Rgb.from_hex(hex)
+    0.2126 * srgb_to_linear(c.r / 255.0) + 0.7152 * srgb_to_linear(c.g / 255.0) + 0.0722 * srgb_to_linear(c.b / 255.0)
+}
+
+pub fn contrast_ratio(a: str, b: str) -> f64 {
+    let x = relative_luminance(a)
+    let y = relative_luminance(b)
+    (x.max(y) + 0.05) / (x.min(y) + 0.05)
+}
+
+pub fn contrast_grade(ratio: f64) -> str {
+    if ratio >= 7.0 { "AAA" } else if ratio >= 4.5 { "AA" } else if ratio >= 3.0 { "AA-L" } else { "fail" }
+}
+
+priv fn round_to(value: f64, steps: f64) -> f64 { (value * steps).round() / steps }
+
+priv fn checked_keys() -> Vec<str> {
+    let keys = []
+    let text = Group.Text.span()
+    let ansi = Group.Ansi.span()
+    for i in text.0..text.1 { keys.push(KEYS[i].clone()) }
+    keys.push("accent")
+    for i in ansi.0..ansi.1 { keys.push(KEYS[i].clone()) }
+    keys
+}
+
+priv fn base_name(key: str) -> str {
+    for prefix in ["dark_", "darker_", "light_", "lighter_", "bright_"] {
+        if key.starts_with(prefix) { return key[prefix.len()..key.len()] }
+    }
+    key.clone()
+}
+
+pub fn audit(colors: aether.Table<str>, options: AuditOptions) -> AuditReport {
+    let limits = options.normalized()
+    let bg = colors.text("background")
+    let fg = colors.text("foreground")
+    let report = AuditReport { background_hex: bg.clone(), foreground_hex: fg.clone() }
+    if is_hex(fg) { report.foreground_luminance = round_to(relative_luminance(fg) * 100.0, 10.0) }
+    if is_hex(bg) {
+        report.background_luminance = round_to(relative_luminance(bg) * 100.0, 10.0)
+        if is_hex(fg) {
+            let ratio = contrast_ratio(fg, bg)
+            report.foreground_contrast = round_to(ratio, 100.0)
+            report.foreground_grade = contrast_grade(ratio)
+        }
+        for key in checked_keys() {
+            let hex = colors.text(key)
+            if !is_hex(hex) { continue }
+            let threshold = limits.minimum(key)
+            let ratio = contrast_ratio(hex, bg)
+            let check = ContrastCheck {
+                key: key.clone(),
+                hex: std.text.ascii_lower_str(hex),
+                ratio: round_to(ratio, 100.0),
+                threshold,
+                grade: contrast_grade(ratio),
+                pass: ratio >= threshold,
+            }
+            if !check.pass { report.failing_contrast.push(check.clone()) }
+            report.checks.push(move check)
+        }
+    }
+
+    let present: Vec<str> = []
+    let paired: Vec<str> = []
+    for key in KEYS {
+        if !is_hex(colors.text(key)) { continue }
+        present.push(key.clone())
+        if key != "selection_foreground" && key != "cursor" { paired.push(key.clone()) }
+    }
+    for i in 0..paired.len() {
+        for j in (i + 1)..paired.len() {
+            if base_name(paired[i]) == base_name(paired[j]) { continue }
+            let hex_a = colors.text(paired[i])
+            let hex_b = colors.text(paired[j])
+            let difference = delta_e76(hex_a, hex_b)
+            if difference < limits.min_de {
+                report.close_pairs.push(ClosePair {
+                    key_a: paired[i].clone(),
+                    hex_a: std.text.ascii_lower_str(hex_a),
+                    key_b: paired[j].clone(),
+                    hex_b: std.text.ascii_lower_str(hex_b),
+                    delta_e: round_to(difference, 10.0),
+                })
+            }
+        }
+    }
+    for key in present {
+        let c = Rgb.from_hex(colors.text(key))
+        if c.b > c.r && c.b > c.g { report.bluish_keys.push(key.clone()) }
+    }
+    report.bluish_keys.sort()
+    for i in 1..Group.Surfaces.span().1 {
+        let from = colors.text(KEYS[i - 1])
+        let to = colors.text(KEYS[i])
+        if !is_hex(from) || !is_hex(to) { continue }
+        report.surface_steps.push(SurfaceStep {
+            from: KEYS[i - 1].clone(),
+            to: KEYS[i].clone(),
+            delta_l: round_to(Lab.from_hex(to).l - Lab.from_hex(from).l, 1000.0),
+            delta_e: round_to(delta_e76(from, to), 10.0),
+        })
+    }
+    report.pass = report.failing_contrast.is_empty() && report.close_pairs.is_empty()
+    report
+}

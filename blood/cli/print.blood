@@ -1,0 +1,116 @@
+namespace aether.cli
+
+@derive(std.Json)
+@std.Json(rename_all: "camelCase")
+priv struct Snapshot {
+    theme_name: str
+    colors_path: str
+    mode: str
+    colors: aether.Table<str>
+    shifts: aether.Table<aether.color.Shift>
+    locked_keys: aether.Table<bool>
+    variants: Vec<Variant>
+    active_variant: str
+    dirty: bool
+    audit: aether.color.AuditReport
+    restored_from_draft: bool
+}
+
+@derive(std.Json)
+priv struct Variant {
+    name: str
+    description: str = ""
+    mode: str = ""
+}
+
+@derive(std.Json)
+@std.Json(rename_all: "camelCase")
+priv struct Saved {
+    saved_path: str
+    backup_path: str = ""
+    applied: bool
+}
+
+@derive(std.Json)
+priv struct ContrastFix {
+    changed: Option<Vec<str>> = .None
+    audit: aether.color.AuditReport
+}
+
+priv fn read<T: std.Json>(data: str) -> T fails { aether.Failure } {
+    try { std.json.decode<T>(data)? } catch {
+        bad => fail aether.Failure { message: "the editor sent an answer Aether can't read: ${std.json.Bad.format(bad)}" }
+    }
+}
+
+priv fn pretty(data: str) -> str { std.json.format_pretty(data) ?? data.clone() }
+
+priv fn fixed(value: f64, decimals: u8) -> str {
+    let out = ""
+    out.push_f64_ties_even(value, decimals)
+    out
+}
+
+priv fn padded(text: str, width: u64) -> str {
+    let out = ""
+    out.push_pad_end(text, width, std.text.Char(32))
+    out
+}
+
+priv fn print_snapshot(data: str, json: bool) -> str fails { aether.Failure } {
+    if json { return pretty(data) }
+    let s: Snapshot = read(data)?
+    let status = if s.dirty { "draft" } else { "saved" }
+    let restored = if s.restored_from_draft { " (restored)" } else { "" }
+    let variant = if s.active_variant.is_empty() { "-" } else { s.active_variant.clone() }
+    let a = s.audit.clone()
+    let out = "${s.theme_name} (${s.mode}, $status$restored)\n"
+    out.push("  path:     ${s.colors_path}\n")
+    out.push("  colors:   bg=${s.colors.text("background")} fg=${s.colors.text("foreground")} accent=${s.colors.text("accent")}\n")
+    out.push("  variant:  $variant (${s.variants.len()} total)\n")
+    out.push("  audit:    fg ${fixed(a.foreground_contrast, 2)}:1 (${a.foreground_grade}), ")
+    out.push("${a.failing_contrast.len()} contrast fails, ${a.close_pairs.len()} close pairs, ${a.bluish_keys.len()} bluish")
+    if !s.shifts.is_empty() { out.push("\n  shifts:   ${std.text.join(s.shifts.keys(), ", ")}") }
+    let locked: Vec<str> = []
+    for key in s.locked_keys.keys() {
+        if s.locked_keys.is_on(key) { locked.push(key.clone()) }
+    }
+    if !locked.is_empty() { out.push("\n  locked:   ${std.text.join(locked, ", ")}") }
+    out
+}
+
+priv fn print_variants(data: str, json: bool) -> str fails { aether.Failure } {
+    let s: Snapshot = read(data)?
+    if json {
+        let variants: Option<str> = try { std.json.Value.parse(data)?.get("variants")?.encode() }
+        return pretty("{\"activeVariant\":${std.json.encode(s.active_variant)},\"variants\":${variants ?? "[]"}}")
+    }
+    let lines: Vec<str> = []
+    for v in s.variants {
+        let mark = if v.name == s.active_variant { "*" } else { " " }
+        let about = if v.description.is_empty() { "" } else { " — ${v.description}" }
+        lines.push("$mark ${padded(v.name, 20)} (${v.mode})$about")
+    }
+    std.text.join(lines, "\n")
+}
+
+priv fn print_audit(report: aether.color.AuditReport) -> str {
+    let verdict = if report.pass { "PASS" } else { "ISSUES" }
+    let out = "Audit $verdict: fg ${report.foreground_hex} on bg ${report.background_hex}"
+    out.push(" -> ${fixed(report.foreground_contrast, 2)}:1 (${report.foreground_grade})")
+    out.push(" | fg lum ${fixed(report.foreground_luminance, 1)}%")
+    if !report.failing_contrast.is_empty() {
+        out.push("\n  Failing contrast (${report.failing_contrast.len()}):")
+        for c in report.failing_contrast {
+            out.push("\n    - ${padded(c.key, 18)} ${c.hex}  ${fixed(c.ratio, 2)}:1 < ${fixed(c.threshold, 1)}:1 (${c.grade})")
+        }
+    }
+    if !report.close_pairs.is_empty() {
+        out.push("\n  Close pairs (${report.close_pairs.len()}):")
+        for p in report.close_pairs {
+            out.push("\n    - ${p.key_a} (${p.hex_a}) vs ${p.key_b} (${p.hex_b})  dE=${fixed(p.delta_e, 1)}")
+        }
+    }
+    if !report.bluish_keys.is_empty() { out.push("\n  Bluish keys: ${std.text.join(report.bluish_keys, ", ")}") }
+    out
+}

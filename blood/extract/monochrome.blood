@@ -1,0 +1,98 @@
+namespace aether.extract
+
+priv fn tint_hue(colors: Vec<str>) -> Option<f64> {
+    let sin = 0.0
+    let cos = 0.0
+    let chroma = 0.0
+    for hex in colors {
+        let c = aether.color.Lch.from_hex(hex)
+        if c.c <= 0.005 { continue }
+        let angle = c.h * std.f64.PI / 180.0
+        sin += angle.sin() * c.c
+        cos += angle.cos() * c.c
+        chroma += c.c
+    }
+    if chroma / colors.len().to_f64() < 0.008 { return .None }
+    .Some((std.f64.atan2(sin / chroma, cos / chroma) * 180.0 / std.f64.PI + 360.0) % 360.0)
+}
+
+priv fn readable_lightness(bg: str, light: bool) -> f64 {
+    let l: f64 = if light { 0.80 } else { 0.20 }
+    while (light && l >= 0.05) || (!light && l <= 0.95) {
+        if aether.color.contrast_ratio(bg, gray(l)) >= MIN_CONTRAST { return l }
+        l += if light { -0.01 } else { 0.01 }
+    }
+    if light { 0.45 } else { 0.55 }
+}
+
+priv fn with_headroom(bg: str, light: bool) -> str {
+    let c = aether.color.Lch.from_hex(bg)
+    let readable = readable_lightness(bg, light)
+    if light && readable < 0.42 { return lch_hex(0.95, c.c.min(0.04), c.h) }
+    if !light && readable > 0.60 { return lch_hex(0.13, c.c.min(0.06), c.h) }
+    bg.clone()
+}
+
+priv fn accent_lightness(bg: str, light: bool) -> [f64; 6] {
+    let readable = readable_lightness(bg, light)
+    let start = if light { readable - 0.02 } else { readable + 0.02 }
+    let step = if light { -((start - 0.16) / 5.0).max(0.072) } else { ((0.92 - start) / 5.0).max(0.072) }
+    let slots: [u64; 6] = [3, 0, 4, 1, 5, 2]
+    let out: [f64; 6] = [0.0, 0.0, 0.0, 0.0, 0.0, 0.0]
+    for i in 0..6 { out[slots[i]] = (start + step * i.to_f64()).clamp(0.06, 0.97) }
+    out
+}
+
+priv fn monochrome(colors: Vec<str>, light: bool, arc: f64) -> Vec<str> {
+    let (darkest, lightest) = extremes(colors)
+    let .Some(hue) = tint_hue(colors) else {
+        return grayscale(
+            aether.color.Lab.from_hex(colors[darkest]).l,
+            aether.color.Lab.from_hex(colors[lightest]).l,
+            light,
+        )
+    }
+    let bg = if light { colors[lightest].clone() } else { colors[darkest].clone() }
+    let fg = if light { colors[darkest].clone() } else { colors[lightest].clone() }
+    let c = aether.color.Lch.from_hex(bg)
+    if light && c.l < 0.75 { bg = lch_hex(0.94, c.c.min(0.04), c.h) }
+    if !light && c.l > 0.35 { bg = lch_hex(0.14, c.c.min(0.06), c.h) }
+    let p: Vec<str> = Vec.filled(16, "")
+    p[0] = with_headroom(bg, light)
+    if aether.color.contrast_ratio(p[0], fg) < MIN_FG_CONTRAST {
+        let lab = aether.color.Lab.from_hex(fg)
+        lab.l = if is_dark(p[0]) { 0.97 } else { 0.05 }
+        fg = lab.to_hex()
+    }
+    p[7] = move fg
+    let chroma: [f64; 6] = [0.09, 0.11, 0.13, 0.10, 0.12, 0.14]
+    let bright_chroma: [f64; 6] = [0.11, 0.14, 0.16, 0.12, 0.15, 0.17]
+    let total = 0.0
+    for value in chroma { total += value }
+    let scale = (salient_chroma(colors) / (total / 6.0)).clamp(0.4, 1.0)
+    let lightness = accent_lightness(p[0], light)
+    let bump = if light { -0.07 } else { 0.07 }
+    for i in 0..6 {
+        let slot_hue = (hue + (hue_turn(hue, ANSI_HUES[i]) / 180.0) * arc + 360.0) % 360.0
+        p[i + 1] = lch_hex(lightness[i], chroma[i] * scale, slot_hue)
+        p[i + 9] = lch_hex((lightness[i] + bump).clamp(0.18, 0.96), bright_chroma[i] * scale, slot_hue)
+    }
+    p[8] = comment_gray(p[0])
+    p[15] = if light { lch_hex(0.08, 0.03, hue) } else { lch_hex(0.97, 0.015, hue) }
+    p
+}
+
+priv fn grayscale(darkest: f64, lightest: f64, light: bool) -> Vec<str> {
+    let p: Vec<str> = Vec.filled(16, "")
+    p[0] = with_headroom(gray(if light { lightest.max(0.94) } else { darkest.min(0.14) }), light)
+    p[7] = gray(if light { darkest.min(0.22) } else { lightest.max(0.88) })
+    let lightness = accent_lightness(p[0], light)
+    let bump = if light { -0.06 } else { 0.06 }
+    for i in 0..6 {
+        p[i + 1] = gray(lightness[i])
+        p[i + 9] = gray((lightness[i] + bump).clamp(0.05, 0.97))
+    }
+    p[8] = comment_gray(p[0])
+    p[15] = gray(if light { 0.04 } else { 0.99 })
+    p
+}

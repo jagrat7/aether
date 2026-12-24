@@ -1,0 +1,112 @@
+namespace aether.extract
+
+priv const LONGEST_SIDE: u32 = 400
+priv const TARGET_SAMPLES: u32 = 50_000
+
+priv struct Window {
+    start: u64
+    weights: Vec<f64>
+    inverse: f64
+}
+
+priv fn windows(from: u32, to: u32) -> Vec<Window> {
+    let scale = from.to_f64() / to.to_f64()
+    let half_width = 2.0 * scale.max(1.0)
+    let kernel_scale = 1.0 / scale.max(1.0)
+    let out = Vec.with_capacity<Window>(to.to_u64())
+    for index in 0..to {
+        let center = (index.to_f64() + 0.5) * scale - 0.5
+        let start = (center - half_width).floor().max(0.0).to_u32()
+        let end = std.num.min((center + half_width).ceil().to_u32(), from)
+        let weights: Vec<f64> = []
+        let total = 0.0
+        for coord in start..end {
+            let weight = catmull_rom(((center - coord.to_f64()) * kernel_scale).abs())
+            total += weight
+            weights.push(weight)
+        }
+        out.push(Window { start: start.to_u64(), weights: move weights, inverse: 1.0 / total })
+    }
+    out
+}
+
+@derive(Copy)
+priv struct Pixel { r: f64 = 0.0, g: f64 = 0.0, b: f64 = 0.0, a: f64 = 0.0 }
+
+priv fn catmull_rom(t: f64) -> f64 {
+    if t < 1.0 { return ((1.5 * t - 2.5) * t * t) + 1.0 }
+    if t < 2.0 { return (((-0.5 * t + 2.5) * t - 4.0) * t) + 2.0 }
+    0.0
+}
+
+priv fn scaled(size: u32, longest: u32) -> u32 {
+    (size.to_f64() * LONGEST_SIDE.to_f64() / longest.to_f64()).round().max(1.0).to_u32()
+}
+
+priv fn to_u16_range(value: f64) -> u32 { (65535.0 * value + 0.5).clamp(0.0, 65535.0).to_u32() }
+
+/// Up to about 50,000 evenly spaced colors, skipping pixels that are mostly transparent.
+pub fn sample(source: image.Image) -> Vec<aether.color.Rgb> {
+    if source.w == 0 || source.h == 0 { return [] }
+    let wide = source.w >= source.h
+    let width = if wide { LONGEST_SIDE } else { scaled(source.w, source.h) }
+    let height = if wide { scaled(source.h, source.w) } else { LONGEST_SIDE }
+    let step = std.num.max(width * height / TARGET_SAMPLES, 1).to_u64()
+    let columns = windows(source.w, width)
+    let rows = windows(source.h, height)
+
+    let row_bytes = source.w.to_u64() * 4
+    let narrowed = Vec.with_capacity<Pixel>(width.to_u64() * source.h.to_u64())
+    let premultiplied: Vec<Pixel> = Vec.filled(source.w.to_u64(), Pixel {})
+    for y in 0..source.h.to_u64() {
+        let row: [u8] = source.pixels.view_of()[y * row_bytes..(y + 1) * row_bytes]
+        for x in 0..source.w.to_u64() {
+            let alpha = row[x * 4 + 3].to_u64() * 257
+            premultiplied[x] = Pixel {
+                r: (row[x * 4].to_u64() * 257 * alpha / 65535).to_f64(),
+                g: (row[x * 4 + 1].to_u64() * 257 * alpha / 65535).to_f64(),
+                b: (row[x * 4 + 2].to_u64() * 257 * alpha / 65535).to_f64(),
+                a: alpha.to_f64(),
+            }
+        }
+        for window in columns { narrowed.push(blend(premultiplied, window, 0, 1, window.inverse / 65535.0)) }
+    }
+
+    let samples: Vec<aether.color.Rgb> = []
+    let y: u64 = 0
+    while y < height.to_u64() {
+        let x: u64 = 0
+        while x < width.to_u64() {
+            let pixel = blend(narrowed, rows[y], x, width.to_u64(), 1.0)
+            let inverse = rows[y].inverse
+            let alpha = to_u16_range(pixel.a * inverse)
+            if alpha >> 8 >= 128 {
+                samples.push(aether.color.Rgb {
+                    r: unmultiplied(pixel.r.min(pixel.a) * inverse, alpha),
+                    g: unmultiplied(pixel.g.min(pixel.a) * inverse, alpha),
+                    b: unmultiplied(pixel.b.min(pixel.a) * inverse, alpha),
+                })
+            }
+            x += step
+        }
+        y += step
+    }
+    samples
+}
+
+priv fn blend(pixels: Vec<Pixel>, window: Window, offset: u64, stride: u64, scale: f64) -> Pixel {
+    let sum = Pixel {}
+    for i in 0..window.weights.len() {
+        let pixel = pixels[(window.start + i) * stride + offset]
+        let weight = window.weights[i]
+        sum.r += pixel.r * weight
+        sum.g += pixel.g * weight
+        sum.b += pixel.b * weight
+        sum.a += pixel.a * weight
+    }
+    Pixel { r: sum.r * scale, g: sum.g * scale, b: sum.b * scale, a: sum.a * scale }
+}
+
+priv fn unmultiplied(value: f64, alpha: u32) -> f64 {
+    ((to_u16_range(value).to_u64() * 65535 / alpha.to_u64()) >> 8).to_f64()
+}

@@ -37,3 +37,28 @@ jobs:
 
       - name: Clippy
         run: cargo clippy --workspace --all-targets -- -D warnings
+
+  blood:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      BLOOD_VERSION: "0.0.20"
+      BLOOD_SHA256: 84c56ebaf9043debfb346ecb1e1463bfe58f95ad533884f2b26b890d7d7d91c7
+    steps:
+      - uses: actions/checkout@v6
+
+      - name: Install Blood
+        run: |
+          archive=blood-$BLOOD_VERSION-linux-x86_64.tar.gz
+          curl -fsSLO "https://github.com/anomalyco/blood/releases/download/v$BLOOD_VERSION/$archive"
+          echo "$BLOOD_SHA256  $archive" | sha256sum -c -
+          mkdir "$RUNNER_TEMP/blood"
+          tar -xzf "$archive" -C "$RUNNER_TEMP/blood"
+          rm "$archive"
+          echo "$RUNNER_TEMP/blood" >> "$GITHUB_PATH"
+
+      - name: Test
+        run: make test-blood
+
+      - name: Build
+        run: make blood && build/bin/aether-blood --help

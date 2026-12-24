@@ -1,0 +1,67 @@
+namespace aether.omarchy
+
+priv fn darker(hex: str, percent: f64) -> str {
+    let c = aether.color.Rgb.from_hex(hex)
+    aether.color.Rgb { r: c.r * percent / 100.0, g: c.g * percent / 100.0, b: c.b * percent / 100.0 }.to_hex()
+}
+
+priv fn lighter(hex: str, percent: f64) -> str {
+    let c = aether.color.Rgb.from_hex(hex)
+    aether.color.Rgb {
+        r: c.r + (255.0 - c.r) * percent / 100.0,
+        g: c.g + (255.0 - c.g) * percent / 100.0,
+        b: c.b + (255.0 - c.b) * percent / 100.0,
+    }.to_hex()
+}
+
+/// `written` holds what the theme file spells out, which wins over anything worked out here.
+pub fn editor_colors(terminal: Vec<str>, written: aether.Table<str>, light: bool) -> aether.Table<str> {
+    let bg = terminal[0].clone()
+    let fg = terminal[7].clone()
+    let orange = lighter(terminal[1], 15.0)
+    let colors: aether.Table<str> = aether.Table.new()
+    colors.insert("background", bg.clone())
+    colors.insert("foreground", fg.clone())
+    colors.insert("accent", terminal[4].clone())
+    colors.insert("muted", terminal[8].clone())
+    colors.insert("dark_background", darker(bg, 75.0))
+    colors.insert("darker_background", darker(bg, 50.0))
+    colors.insert("lighter_background", lighter(bg, 10.0))
+    colors.insert("dark_foreground", darker(fg, 75.0))
+    colors.insert("light_foreground", lighter(fg, 15.0))
+    colors.insert("bright_foreground", lighter(fg, 25.0))
+    colors.insert("brown", darker(orange, 60.0))
+    colors.insert("orange", move orange)
+    colors.insert("cursor", fg.clone())
+    let hues = ["red", "green", "yellow", "blue", "magenta", "cyan"]
+    for i in 0..6 {
+        colors.insert(hues[i], terminal[i + 1].clone())
+        colors.insert("bright_${hues[i]}", terminal[i + 9].clone())
+    }
+    for key in ["bright_foreground", "bright_fg", "cursor"] {
+        if aether.color.is_hex(written.text(key)) { colors.insert("cursor", written.text(key)) }
+    }
+    for alias in ALIASES {
+        if aether.color.is_hex(written.text(alias.0)) { colors.insert(alias.1, written.text(alias.0)) }
+    }
+    for key in aether.color.KEYS {
+        if aether.color.is_hex(written.text(key)) { colors.insert(key, written.text(key)) }
+    }
+
+    let selection_fg = written.get("selection_foreground") ?? bg.clone()
+    let selection_bg = written.get("selection_background") ?? written.get("selection") ?? fg.clone()
+    let inverted = selection_fg == bg && selection_bg == fg
+    if !colors.contains("selection") {
+        let fill = if !inverted { selection_bg.clone() } else if light { darker(bg, 85.0) } else { lighter(bg, 10.0) }
+        colors.insert("selection", move fill)
+    }
+    if !colors.contains("selection_foreground") {
+        let bright = written.get("bright_foreground") ?? written.get("bright_fg") ?? lighter(fg, 25.0)
+        colors.insert("selection_foreground", if inverted && !light { move bright } else { move selection_fg })
+    }
+    let out: aether.Table<str> = aether.Table.new()
+    colors.for_each { key, value =>
+        if aether.color.is_hex(value) { out.insert(key, std.text.ascii_lower_str(value)) }
+    }
+    out
+}

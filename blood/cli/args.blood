@@ -1,0 +1,48 @@
+namespace aether.cli
+
+priv struct Args {
+    tokens: Vec<str>
+    at: u64 = 0
+}
+
+priv fn next(mut a: Args) -> Option<str> {
+    if a.at >= a.tokens.len() { return .None }
+    a.at += 1
+    .Some(a.tokens[a.at - 1].clone())
+}
+
+priv fn value(mut a: Args, flag: str) -> str fails { aether.Failure } {
+    let .Some(text) = next(mut a) else {
+        aether.fail_with("missing value for $flag")?
+        return ""
+    }
+    text
+}
+
+priv fn number(mut a: Args, flag: str) -> f64 fails { aether.Failure } {
+    let text = value(mut a, flag)?
+    std.num.parse_f64(text) catch {
+        std.Malformed { .. } => { aether.fail_with("invalid number for $flag: ${std.json.encode(text)}")?; 0.0 }
+    }
+}
+
+priv fn key_value(token: str) -> std.text.Pair fails { aether.Failure } {
+    token.split_once("=") catch {
+        NotFound { .. } => {
+            aether.fail_with("expected key=value, got ${std.json.encode(token)}")?
+            std.text.Pair { before: "", after: "" }
+        }
+    }
+}
+
+priv fn unknown_flag(command: str, flag: str) fails { aether.Failure } {
+    aether.fail_with("unknown flag for $command: $flag")?
+}
+
+priv fn text_value(s: str) -> std.json.Value { std.json.Value.Str(s.clone()) }
+
+priv fn bool_value(b: bool) -> std.json.Value { std.json.Value.Bool(b) }
+
+priv fn json_value<T: std.Json>(table: T) -> std.json.Value {
+    std.json.Value.parse(std.json.encode(table)) ?? std.json.Value.Null
+}

@@ -1,0 +1,63 @@
+namespace aether.extract
+
+@derive(Copy)
+priv struct Hsl { h: f64, s: f64, l: f64 }
+
+priv fn Hsl.from_hex(hex: str) -> Hsl {
+    let c = aether.color.Rgb.from_hex(hex)
+    let r = c.r / 255.0
+    let g = c.g / 255.0
+    let b = c.b / 255.0
+    let high = r.max(g).max(b)
+    let low = r.min(g).min(b)
+    let l = (high + low) / 2.0
+    if high == low { return Hsl { h: 0.0, s: 0.0, l: l * 100.0 } }
+    let delta = high - low
+    let s = if l > 0.5 { delta / (2.0 - high - low) } else { delta / (high + low) }
+    let h = if high == r { (g - b) / delta + (if g < b { 6.0 } else { 0.0 }) }
+        else if high == g { (b - r) / delta + 2.0 }
+        else { (r - g) / delta + 4.0 }
+    Hsl { h: h / 6.0 * 360.0, s: s * 100.0, l: l * 100.0 }
+}
+
+priv fn Hsl.to_hex(c: Hsl) -> str {
+    let h = c.h / 360.0
+    let s = c.s / 100.0
+    let l = c.l / 100.0
+    if s == 0.0 { return aether.color.Rgb { r: l * 255.0, g: l * 255.0, b: l * 255.0 }.to_hex() }
+    let q = if l < 0.5 { l * (1.0 + s) } else { l + s - l * s }
+    let p = 2.0 * l - q
+    aether.color.Rgb {
+        r: hsl_channel(p, q, h + 1.0 / 3.0) * 255.0,
+        g: hsl_channel(p, q, h) * 255.0,
+        b: hsl_channel(p, q, h - 1.0 / 3.0) * 255.0,
+    }.to_hex()
+}
+
+priv fn hsl_channel(p: f64, q: f64, turn: f64) -> f64 {
+    let t = if turn < 0.0 { turn + 1.0 } else if turn > 1.0 { turn - 1.0 } else { turn }
+    if t < 1.0 / 6.0 { return p + (q - p) * 6.0 * t }
+    if t < 1.0 / 2.0 { return q }
+    if t < 2.0 / 3.0 { return p + (q - p) * (2.0 / 3.0 - t) * 6.0 }
+    p
+}
+
+priv fn material(colors: Vec<str>, light: bool) -> Vec<str> {
+    let p: Vec<str> = Vec.filled(16, "")
+    p[0] = if light { "#fafafa" } else { "#121212" }
+    p[7] = if light { "#212121" } else { "#ffffff" }
+    p[8] = if light { "#757575" } else { "#9e9e9e" }
+    p[15] = if light { "#000000" } else { "#ffffff" }
+    let used: Vec<bool> = Vec.filled(colors.len(), false)
+    for i in 0..6 {
+        let (chosen, _) = best_match(ANSI_HUES[i], colors, used, light)
+        used[chosen] = true
+        let c = Hsl.from_hex(colors[chosen])
+        let l = if light { c.l.clamp(35.0, 60.0) } else { c.l.clamp(45.0, 70.0) }
+        p[i + 1] = Hsl { h: c.h, s: c.s.max(35.0), l }.to_hex()
+        let normal = Hsl.from_hex(p[i + 1])
+        let bright = if light { (normal.l - 8.0).max(30.0) } else { (normal.l + 8.0).min(75.0) }
+        p[i + 9] = Hsl { h: normal.h, s: (normal.s + 8.0).min(100.0), l: bright }.to_hex()
+    }
+    p
+}

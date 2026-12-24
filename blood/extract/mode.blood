@@ -1,0 +1,65 @@
+namespace aether.extract
+
+@derive(Copy, Eq)
+pub enum Mode {
+    Normal, Muted, Pastel, Material, Bright, Colorful, Monochromatic, Analogous, Complementary,
+    SplitComplementary, Triadic, Tetradic, Earthtone, Forest, Ocean, Sunset, Fire, Midnight,
+    Aurora, Neon, Vaporwave, HighContrast, Duotone,
+}
+
+pub const MODES: [Mode; 23] = [
+    .Normal, .Muted, .Pastel, .Material, .Bright, .Colorful, .Monochromatic, .Analogous,
+    .Complementary, .SplitComplementary, .Triadic, .Tetradic, .Earthtone, .Forest, .Ocean,
+    .Sunset, .Fire, .Midnight, .Aurora, .Neon, .Vaporwave, .HighContrast, .Duotone,
+]
+
+pub fn Mode.name(m: Mode) -> str {
+    match m {
+        .Normal => "normal"
+        .Muted => "muted"
+        .Pastel => "pastel"
+        .Material => "material"
+        .Bright => "bright"
+        .Colorful => "colorful"
+        .Monochromatic => "monochromatic"
+        .Analogous => "analogous"
+        .Complementary => "complementary"
+        .SplitComplementary => "split-complementary"
+        .Triadic => "triadic"
+        .Tetradic => "tetradic"
+        .Earthtone => "earthtone"
+        .Forest => "forest"
+        .Ocean => "ocean"
+        .Sunset => "sunset"
+        .Fire => "fire"
+        .Midnight => "midnight"
+        .Aurora => "aurora"
+        .Neon => "neon"
+        .Vaporwave => "vaporwave"
+        .HighContrast => "high-contrast"
+        .Duotone => "duotone"
+    }
+}
+
+pub fn Mode.parse(name: str) -> Option<Mode> {
+    for mode in MODES {
+        if mode.name() == name { return .Some(mode) }
+    }
+    .None
+}
+
+/// Sixteen terminal colors. `weights` says how much of the image each color covers.
+pub fn Mode.palette(m: Mode, colors: Vec<str>, weights: Vec<f64>, light: bool) -> Vec<str> {
+    let p = match m {
+        .Normal =>
+            if mostly_one_hue(colors, weights) { monochrome(colors, light, 46.0) }
+            else { chromatic(colors, weights, light) }
+        .Monochromatic => monochrome(colors, light, 28.0)
+        .Analogous => analogous(colors, light)
+        .Material => material(colors, light)
+        .Complementary | .SplitComplementary | .Triadic | .Tetradic | .Duotone => scheme(m, colors, light)
+        _ => styled(m, colors, light)
+    }
+    enforce_contrast(mut p, MIN_CONTRAST)
+    p
+}

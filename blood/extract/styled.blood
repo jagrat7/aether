@@ -1,0 +1,184 @@
+namespace aether.extract
+
+@derive(Copy)
+priv struct Shade { l: f64, c: f64 }
+
+@derive(Copy)
+priv struct Tone {
+    bg: Shade
+    fg: Shade
+    lightness: f64
+    min_chroma: f64
+    max_chroma: f64
+}
+
+@derive(Copy)
+priv struct Hues { bg: f64, fg: f64 }
+
+@derive(Copy)
+priv struct Mood { anchor: f64, pull: f64, dark: Hues, light: Hues }
+
+@derive(Copy)
+priv struct Style {
+    dark: Tone
+    light: Tone
+    chroma_scale: f64 = 1.0
+    lightness_offsets: [f64; 6]
+    mood: Option<Mood> = .None
+}
+
+priv fn tone(bg: Shade, fg: Shade, lightness: f64, min_chroma: f64, max_chroma: f64) -> Tone {
+    Tone { bg, fg, lightness, min_chroma, max_chroma }
+}
+
+priv fn style(mode: Mode) -> Style {
+    match mode {
+        .Pastel => Style {
+            dark: tone(Shade { l: 0.20, c: 0.022 }, Shade { l: 0.85, c: 0.04 }, 0.78, 0.05, 0.075),
+            light: tone(Shade { l: 0.96, c: 0.012 }, Shade { l: 0.32, c: 0.05 }, 0.55, 0.045, 0.07),
+            lightness_offsets: [-0.04, 0.02, 0.05, -0.03, -0.01, 0.03],
+        }
+        .Colorful => Style {
+            dark: tone(Shade { l: 0.10, c: 0.022 }, Shade { l: 0.92, c: 0.03 }, 0.65, 0.14, 0.20),
+            light: tone(Shade { l: 0.97, c: 0.012 }, Shade { l: 0.18, c: 0.04 }, 0.50, 0.14, 0.20),
+            lightness_offsets: [-0.05, 0.02, 0.06, -0.03, -0.02, 0.04],
+        }
+        .Muted => Style {
+            dark: tone(Shade { l: 0.16, c: 0.018 }, Shade { l: 0.84, c: 0.035 }, 0.62, 0.035, 0.065),
+            light: tone(Shade { l: 0.94, c: 0.010 }, Shade { l: 0.28, c: 0.045 }, 0.48, 0.035, 0.065),
+            chroma_scale: 0.5,
+            lightness_offsets: [-0.10, -0.04, 0.04, 0.10, -0.07, 0.07],
+        }
+        .Bright => Style {
+            dark: tone(Shade { l: 0.10, c: 0.020 }, Shade { l: 0.92, c: 0.025 }, 0.78, 0.10, 0.18),
+            light: tone(Shade { l: 0.98, c: 0.010 }, Shade { l: 0.15, c: 0.04 }, 0.42, 0.10, 0.18),
+            lightness_offsets: [-0.04, 0.01, 0.06, -0.03, -0.02, 0.03],
+        }
+        .Fire => Style {
+            dark: tone(Shade { l: 0.09, c: 0.045 }, Shade { l: 0.90, c: 0.040 }, 0.62, 0.07, 0.12),
+            light: tone(Shade { l: 0.95, c: 0.030 }, Shade { l: 0.22, c: 0.060 }, 0.46, 0.07, 0.12),
+            lightness_offsets: [-0.05, 0.01, 0.07, -0.04, -0.02, 0.03],
+            mood: .Some(Mood {
+                anchor: 30.0,
+                pull: 0.28,
+                dark: Hues { bg: 28.0, fg: 55.0 },
+                light: Hues { bg: 45.0, fg: 20.0 },
+            }),
+        }
+        .Ocean => Style {
+            dark: tone(Shade { l: 0.10, c: 0.050 }, Shade { l: 0.90, c: 0.035 }, 0.60, 0.09, 0.14),
+            light: tone(Shade { l: 0.96, c: 0.030 }, Shade { l: 0.20, c: 0.055 }, 0.44, 0.09, 0.14),
+            lightness_offsets: [-0.05, 0.02, 0.06, -0.03, -0.01, 0.03],
+            mood: .Some(Mood {
+                anchor: 220.0,
+                pull: 0.28,
+                dark: Hues { bg: 240.0, fg: 205.0 },
+                light: Hues { bg: 215.0, fg: 230.0 },
+            }),
+        }
+        .Forest => Style {
+            dark: tone(Shade { l: 0.13, c: 0.040 }, Shade { l: 0.88, c: 0.035 }, 0.66, 0.06, 0.10),
+            light: tone(Shade { l: 0.95, c: 0.025 }, Shade { l: 0.24, c: 0.050 }, 0.48, 0.06, 0.10),
+            lightness_offsets: [-0.05, 0.02, 0.07, -0.03, -0.01, 0.04],
+            mood: .Some(Mood {
+                anchor: 145.0,
+                pull: 0.25,
+                dark: Hues { bg: 145.0, fg: 125.0 },
+                light: Hues { bg: 130.0, fg: 140.0 },
+            }),
+        }
+        .Earthtone => Style {
+            dark: tone(Shade { l: 0.18, c: 0.040 }, Shade { l: 0.84, c: 0.050 }, 0.58, 0.05, 0.09),
+            light: tone(Shade { l: 0.93, c: 0.025 }, Shade { l: 0.26, c: 0.055 }, 0.44, 0.05, 0.09),
+            lightness_offsets: [-0.10, -0.04, 0.04, 0.10, -0.07, 0.07],
+            mood: .Some(Mood {
+                anchor: 45.0,
+                pull: 0.40,
+                dark: Hues { bg: 40.0, fg: 50.0 },
+                light: Hues { bg: 60.0, fg: 35.0 },
+            }),
+        }
+        .Neon => Style {
+            dark: tone(Shade { l: 0.05, c: 0.030 }, Shade { l: 0.92, c: 0.045 }, 0.72, 0.20, 0.26),
+            light: tone(Shade { l: 0.97, c: 0.015 }, Shade { l: 0.18, c: 0.060 }, 0.50, 0.20, 0.26),
+            lightness_offsets: [-0.03, 0.01, 0.04, -0.02, -0.01, 0.02],
+            mood: .Some(Mood {
+                anchor: 0.0,
+                pull: 0.0,
+                dark: Hues { bg: 280.0, fg: 175.0 },
+                light: Hues { bg: 280.0, fg: 290.0 },
+            }),
+        }
+        .Sunset => Style {
+            dark: tone(Shade { l: 0.12, c: 0.060 }, Shade { l: 0.90, c: 0.050 }, 0.70, 0.12, 0.18),
+            light: tone(Shade { l: 0.96, c: 0.030 }, Shade { l: 0.24, c: 0.060 }, 0.50, 0.12, 0.18),
+            lightness_offsets: [-0.05, 0.02, 0.07, -0.04, -0.02, 0.04],
+            mood: .Some(Mood {
+                anchor: 20.0,
+                pull: 0.32,
+                dark: Hues { bg: 350.0, fg: 30.0 },
+                light: Hues { bg: 30.0, fg: 350.0 },
+            }),
+        }
+        .Vaporwave => Style {
+            dark: tone(Shade { l: 0.15, c: 0.060 }, Shade { l: 0.90, c: 0.060 }, 0.74, 0.10, 0.16),
+            light: tone(Shade { l: 0.96, c: 0.025 }, Shade { l: 0.26, c: 0.060 }, 0.52, 0.10, 0.16),
+            lightness_offsets: [-0.04, 0.02, 0.06, -0.03, -0.01, 0.04],
+            mood: .Some(Mood {
+                anchor: 320.0,
+                pull: 0.28,
+                dark: Hues { bg: 315.0, fg: 190.0 },
+                light: Hues { bg: 320.0, fg: 310.0 },
+            }),
+        }
+        .Midnight => Style {
+            dark: tone(Shade { l: 0.07, c: 0.035 }, Shade { l: 0.88, c: 0.020 }, 0.62, 0.07, 0.12),
+            light: tone(Shade { l: 0.95, c: 0.020 }, Shade { l: 0.22, c: 0.045 }, 0.42, 0.07, 0.12),
+            lightness_offsets: [-0.04, 0.01, 0.05, -0.03, -0.02, 0.03],
+            mood: .Some(Mood {
+                anchor: 250.0,
+                pull: 0.20,
+                dark: Hues { bg: 250.0, fg: 220.0 },
+                light: Hues { bg: 240.0, fg: 250.0 },
+            }),
+        }
+        .Aurora => Style {
+            dark: tone(Shade { l: 0.08, c: 0.045 }, Shade { l: 0.92, c: 0.040 }, 0.70, 0.12, 0.18),
+            light: tone(Shade { l: 0.96, c: 0.025 }, Shade { l: 0.20, c: 0.055 }, 0.50, 0.12, 0.18),
+            lightness_offsets: [-0.05, 0.02, 0.06, -0.03, -0.01, 0.04],
+            mood: .Some(Mood {
+                anchor: 160.0,
+                pull: 0.42,
+                dark: Hues { bg: 240.0, fg: 175.0 },
+                light: Hues { bg: 220.0, fg: 240.0 },
+            }),
+        }
+        _ => Style {
+            dark: tone(Shade { l: 0.05, c: 0.010 }, Shade { l: 0.95, c: 0.015 }, 0.82, 0.10, 0.18),
+            light: tone(Shade { l: 0.99, c: 0.005 }, Shade { l: 0.10, c: 0.020 }, 0.32, 0.10, 0.18),
+            lightness_offsets: [-0.03, 0.01, 0.04, -0.02, -0.01, 0.02],
+        }
+    }
+}
+
+priv fn styled(mode: Mode, colors: Vec<str>, light: bool) -> Vec<str> {
+    let look = style(mode)
+    let tone = if light { look.light } else { look.dark }
+    let p = from_image(colors, [], light)
+    let hues = match look.mood {
+        .Some(mood) => if light { mood.light } else { mood.dark }
+        .None => Hues { bg: aether.color.Lch.from_hex(p[0]).h, fg: aether.color.Lch.from_hex(p[7]).h }
+    }
+    p[0] = lch_hex(tone.bg.l, tone.bg.c, hues.bg)
+    p[7] = lch_hex(tone.fg.l, tone.fg.c, hues.fg)
+    for i in 0..6 {
+        let c = aether.color.Lch.from_hex(p[i + 1])
+        if look.mood is .Some(mood) { c.h = (c.h + hue_turn(c.h, mood.anchor) * mood.pull + 360.0) % 360.0 }
+        c.l = (tone.lightness + look.lightness_offsets[i]).clamp(0.05, 0.95)
+        c.c = (c.c * look.chroma_scale).clamp(tone.min_chroma, tone.max_chroma)
+        p[i + 1] = c.to_hex()
+    }
+    finish(mut p)
+    if mode is .HighContrast { enforce_contrast(mut p, 7.0) }
+    p
+}

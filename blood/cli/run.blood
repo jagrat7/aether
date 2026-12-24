@@ -1,0 +1,429 @@
+namespace aether.cli
+
+bundle Desktop = { std.sys.Env, std.sys.Fs, std.sys.Stdio, std.sys.Unix, std.sys.Net, std.sys.Poll }
+
+pub fn run(arguments: Vec<str>) -> str needs { Desktop } fails { aether.Failure } {
+    if arguments.is_empty() || arguments[0] == "--help" || arguments[0] == "-h" { return usage() }
+    let command = arguments[0].clone()
+    let a = Args { tokens: [] }
+    let json = false
+    for i in 1..arguments.len() {
+        let token = arguments[i].clone()
+        if token == "--help" || token == "-h" { return command_help(command) }
+        if token == "--json" { json = true } else { a.tokens.push(move token) }
+    }
+    match command {
+        "themes" | "list-themes" => themes(mut a, json)?
+        "launch" | "launch-editor" => launch(mut a, json)?
+        "open" | "open-theme" => named("open_theme", "theme", "usage: aether open <theme|path>", mut a, json)?
+        "status" | "state" | "get-state" => print_snapshot(state()?, json)?
+        "set" | "set-colors" => set(mut a, json)?
+        "shift" | "shift-colors" => shift(mut a, json)?
+        "reset" | "reset-shifts" => reset(mut a, json)?
+        "variants" => print_variants(state()?, json)?
+        "variant" => variant(mut a, json)?
+        "select-variant" => named("select_variant", "name", "usage: aether select-variant <name>", mut a, json)?
+        "push-variants" => push_variants(mut a, json)?
+        "lock" => lock(true, mut a, json)?
+        "unlock" => lock(false, mut a, json)?
+        "set-locked" => set_locked(mut a, json)?
+        "wallpaper" | "set-wallpaper" => named("set_wallpaper", "path", "usage: aether wallpaper <image-path>", mut a, json)?
+        "audit" | "audit-palette" => audit(mut a, json)?
+        "override-apps" | "list-override-apps" => override_apps(json)
+        "override" | "set-app-overrides" => override_app(mut a, json)?
+        "extract" | "extract-from-wallpaper" => extract(mut a, json)?
+        "save" | "save-theme" => save(mut a, json)?
+        "preview" | "apply-preview" => preview(mut a, json)?
+        _ => {
+            aether.fail_with("unknown command ${std.json.encode(command)}; run `aether --help`")?
+            ""
+        }
+    }
+}
+
+priv fn state() -> str needs { Desktop } fails { aether.Failure } { aether.editor.call("get_state", Map.new())? }
+
+priv fn named(command: str, field: str, usage_line: str, mut a: Args, json: bool) -> str
+    needs { Desktop } fails { aether.Failure }
+{
+    let .Some(text) = next(mut a) else {
+        aether.fail_with(usage_line)?
+        return ""
+    }
+    let params: Map<str, std.json.Value> = Map.new()
+    params.insert(field.clone(), text_value(text))
+    print_snapshot(aether.editor.call(command, params)?, json)?
+}
+
+priv fn launch(mut a: Args, json: bool) -> str needs { Desktop } fails { aether.Failure } {
+    if a.tokens.is_empty() { return print_snapshot(state()?, json)? }
+    named("open_theme", "theme", "", mut a, json)?
+}
+
+priv fn themes(mut a: Args, json: bool) -> str needs { Desktop } fails { aether.Failure } {
+    let own_only = false
+    while next(mut a) is .Some(token) {
+        if token != "--own" { unknown_flag("themes", token)? }
+        own_only = true
+    }
+    let found = aether.omarchy.themes()
+    if own_only { found.retain { theme => theme.is_own } }
+    if json { return std.json.encode_pretty(found) }
+    let lines: Vec<str> = []
+    for t in found {
+        let mark = if t.is_current { "*" } else { " " }
+        let own = if t.is_own { "own" } else { "stock" }
+        let read_only = if t.is_writable { "" } else { " [ro]" }
+        let about = match t.tagline {
+            .Some(text) => " — $text"
+            .None => ""
+        }
+        let colors = "bg=${t.background} fg=${t.foreground} accent=${t.accent}"
+        lines.push("$mark ${padded(t.slug, 24)} ${padded(t.mode, 5)} ${padded(own, 5)} $colors$read_only$about")
+    }
+    std.text.join(lines, "\n")
+}
+
+priv fn set(mut a: Args, json: bool) -> str needs { Desktop } fails { aether.Failure } {
+    let colors: aether.Table<str> = aether.Table.new()
+    let native: aether.Table<str> = aether.Table.new()
+    let params: Map<str, std.json.Value> = Map.new()
+    while next(mut a) is .Some(token) {
+        if token == "--mode" {
+            params.insert("mode", text_value(value(mut a, token)?))
+        } else if token == "--native" {
+            let pair = key_value(value(mut a, token)?)?
+            native.insert(pair.before, pair.after.clone())
+        } else if token.starts_with("-") {
+            unknown_flag("set", token)?
+        } else {
+            let pair = key_value(token)?
+            colors.insert(pair.before, pair.after.clone())
+        }
+    }
+    if !colors.is_empty() { params.insert("colors", json_value(colors)) }
+    if !native.is_empty() { params.insert("native_colors", json_value(native)) }
+    if params.is_empty() { aether.fail_with("provide at least one key=#rrggbb, --mode, or --native")? }
+    print_snapshot(aether.editor.call("set_colors", params)?, json)?
+}
+
+priv fn shift(mut a: Args, json: bool) -> str needs { Desktop } fails { aether.Failure } {
+    let params: Map<str, std.json.Value> = Map.new()
+    while next(mut a) is .Some(token) {
+        match token {
+            "--group" | "-g" => params.insert("group", text_value(value(mut a, token)?))
+            "--keys" => {
+                let keys: Vec<str> = []
+                for part in value(mut a, token)?.split(",") {
+                    if !part.trim().is_empty() { keys.push(part.trim()) }
+                }
+                params.insert("keys", json_value(keys))
+            }
+            "--toward" => params.insert("toward_hex", text_value(value(mut a, token)?))
+            "--bake" => params.insert("bake", bool_value(true))
+            "--enforce-contrast" => params.insert("enforce_contrast", bool_value(true))
+            _ => {
+                let field = match token {
+                    "--lightness" | "-l" => "lightness"
+                    "--chroma-scale" | "-c" => "chroma_scale"
+                    "--chroma-shift" => "chroma_shift"
+                    "--shift-a" => "shift_a"
+                    "--shift-b" => "shift_b"
+                    "--hue-shift" => "hue_shift"
+                    "--toward-amount" => "toward_amount"
+                    "--surface-spread" => "surface_spread"
+                    "--min-fg-contrast" => "min_fg_contrast"
+                    "--min-ansi-contrast" => "min_ansi_contrast"
+                    _ => ""
+                }
+                if field.is_empty() { unknown_flag("shift", token)? }
+                params.insert(field, std.json.Value.from_f64(number(mut a, token)?))
+            }
+        }
+    }
+    print_snapshot(aether.editor.call("shift_colors", params)?, json)?
+}
+
+priv fn reset(mut a: Args, json: bool) -> str needs { Desktop } fails { aether.Failure } {
+    let params: Map<str, std.json.Value> = Map.new()
+    while next(mut a) is .Some(token) {
+        match token {
+            "--group" | "-g" => params.insert("group", text_value(value(mut a, token)?))
+            "--reload" | "--disk" => params.insert("reload_from_disk", bool_value(true))
+            _ => unknown_flag("reset", token)?
+        }
+    }
+    print_snapshot(aether.editor.call("reset_shifts", params)?, json)?
+}
+
+priv fn variant(mut a: Args, json: bool) -> str needs { Desktop } fails { aether.Failure } {
+    let action = next(mut a) ?? "list"
+    match action {
+        "list" => print_variants(state()?, json)?
+        "select" => named("select_variant", "name", "usage: aether variant select <name>", mut a, json)?
+        "pin" => pin_variant(mut a, json)?
+        "push" => push_variants(mut a, json)?
+        _ => {
+            aether.fail_with("unknown variant subcommand ${std.json.encode(action)} (expected list, select, pin, push)")?
+            ""
+        }
+    }
+}
+
+@derive(std.Json)
+priv struct NewVariant {
+    name: str
+    @std.Json(omit_empty: true) description: str = ""
+    @std.Json(omit_empty: true) mode: str = ""
+    colors: aether.Table<str>
+    @std.Json(omit_empty: true) source: str = ""
+}
+
+priv fn pin_variant(mut a: Args, json: bool) -> str needs { Desktop } fails { aether.Failure } {
+    let v = NewVariant { name: "", colors: aether.Table.new(), source: "pin" }
+    while next(mut a) is .Some(token) {
+        if token == "--desc" || token == "-d" {
+            v.description = value(mut a, token)?
+        } else if token.starts_with("-") {
+            unknown_flag("variant pin", token)?
+        } else if v.name.is_empty() {
+            v.name = token.clone()
+        } else {
+            aether.fail_with("unexpected argument: $token")?
+        }
+    }
+    if v.name.is_empty() { aether.fail_with("usage: aether variant pin <name> [--desc text]")? }
+    let params: Map<str, std.json.Value> = Map.new()
+    params.insert("select", text_value(v.name))
+    params.insert("variants", json_value(Vec.filled(1, move v)))
+    print_snapshot(aether.editor.call("push_variants", params)?, json)?
+}
+
+priv fn push_variants(mut a: Args, json: bool) -> str needs { Desktop } fails { aether.Failure } {
+    let v = NewVariant { name: "", colors: aether.Table.new() }
+    let file = ""
+    let select = ""
+    let select_pushed = false
+    let replace = false
+    while next(mut a) is .Some(token) {
+        match token {
+            "--file" | "-f" => file = value(mut a, token)?
+            "--name" | "-n" => v.name = value(mut a, token)?
+            "--desc" | "-d" => v.description = value(mut a, token)?
+            "--mode" => v.mode = value(mut a, token)?
+            "--replace" => replace = true
+            "--select" => {
+                let following = a.tokens.get(a.at) ?? "-"
+                if following.starts_with("-") || following.contains("=") { select_pushed = true } else { select = value(mut a, token)? }
+            }
+            _ => {
+                if token.starts_with("-") { unknown_flag("variant push", token)? }
+                let pair = key_value(token)?
+                v.colors.insert(pair.before, pair.after.clone())
+            }
+        }
+    }
+    if file.is_empty() && v.name.is_empty() { aether.fail_with("variant push requires --name <name> or --file <path>")? }
+    if file.is_empty() && select_pushed && select.is_empty() { select = v.name.clone() }
+    let params: Map<str, std.json.Value> = Map.new()
+    params.insert("variants", if file.is_empty() { json_value(Vec.filled(1, move v)) } else { variants_in(file)? })
+    params.insert("select", text_value(select))
+    params.insert("replace", bool_value(replace))
+    print_snapshot(aether.editor.call("push_variants", params)?, json)?
+}
+
+priv fn variants_in(path: str) -> std.json.Value needs { std.sys.Fs, std.sys.Stdio } fails { aether.Failure } {
+    let text = try {
+        if path == "-" { read_input()? } else { std.sys.Fs.read_text(path)? }
+    } catch {
+        _ => fail aether.Failure { message: "could not read $path" }
+    }
+    let parsed = std.json.Value.parse(text) catch {
+        bad => fail aether.Failure { message: "$path is not valid JSON: ${std.json.Bad.format(bad)}" }
+    }
+    if parsed.is_array() { return parsed }
+    parsed.get("variants") catch {
+        NotFound { .. } => fail aether.Failure { message: "JSON file must be an array of variants or {variants:[...]}" }
+    }
+}
+
+priv fn read_input() -> str needs { std.sys.Stdio } fails { std.sys.IoError, std.Malformed } {
+    let bytes = std.bytes.Bytes.new()
+    while std.sys.Stdio.read_in(mut bytes)? > 0 {}
+    bytes.to_str()?
+}
+
+priv fn send_locks(locks: aether.Table<bool>, json: bool) -> str needs { Desktop } fails { aether.Failure } {
+    let params: Map<str, std.json.Value> = Map.new()
+    params.insert("locks", json_value(locks))
+    print_snapshot(aether.editor.call("set_locked", params)?, json)?
+}
+
+priv fn lock(on: bool, mut a: Args, json: bool) -> str needs { Desktop } fails { aether.Failure } {
+    let name = if on { "lock" } else { "unlock" }
+    if a.tokens.is_empty() { aether.fail_with("usage: aether $name <key>...")? }
+    let locks: aether.Table<bool> = aether.Table.new()
+    while next(mut a) is .Some(key) {
+        if key.starts_with("-") { aether.fail_with("unknown flag: $key")? }
+        locks.insert(key, on)
+    }
+    send_locks(locks, json)?
+}
+
+priv fn set_locked(mut a: Args, json: bool) -> str needs { Desktop } fails { aether.Failure } {
+    if a.tokens.is_empty() { aether.fail_with("usage: aether set-locked <key=true|false>...")? }
+    let locks: aether.Table<bool> = aether.Table.new()
+    while next(mut a) is .Some(token) {
+        let pair = key_value(token)?
+        match std.text.ascii_lower_str(pair.after) {
+            "true" | "1" | "yes" | "on" => locks.insert(pair.before, true)
+            "false" | "0" | "no" | "off" => locks.insert(pair.before, false)
+            _ => aether.fail_with("invalid boolean for ${pair.before}: ${std.json.encode(pair.after)}")?
+        }
+    }
+    send_locks(locks, json)?
+}
+
+priv fn audit(mut a: Args, json: bool) -> str needs { Desktop } fails { aether.Failure } {
+    let options = aether.color.AuditOptions {}
+    let theme = ""
+    let fix = false
+    while next(mut a) is .Some(token) {
+        match token {
+            "--fix" => fix = true
+            "--min-de" => options.min_de = number(mut a, token)?
+            "--min-fg-contrast" => options.min_fg_contrast = number(mut a, token)?
+            "--min-ansi-contrast" => options.min_ansi_contrast = number(mut a, token)?
+            _ => {
+                if token.starts_with("-") { unknown_flag("audit", token)? }
+                theme = token.clone()
+            }
+        }
+    }
+    if !fix && !theme.is_empty() {
+        let report = aether.color.audit(aether.omarchy.load_colors(theme)?, options)
+        return if json { std.json.encode_pretty(report) } else { print_audit(report) }
+    }
+    let params: Map<str, std.json.Value> = Map.new()
+    params.insert("fix", bool_value(fix))
+    params.insert("min_de", std.json.Value.from_f64(options.min_de))
+    params.insert("min_fg_contrast", std.json.Value.from_f64(options.min_fg_contrast))
+    params.insert("min_ansi_contrast", std.json.Value.from_f64(options.min_ansi_contrast))
+    let data = aether.editor.call("audit_palette", params)?
+    if json { return pretty(data) }
+    if !fix { return print_audit(read(data)?) }
+    let result: ContrastFix = read(data)?
+    let changed = result.changed.clone() ?? []
+    let summary = if changed.is_empty() { "Contrast fix: no unlocked keys needed changes" }
+        else { "Contrast fix updated ${changed.len()}: ${std.text.join(changed, ", ")}" }
+    "$summary\n${print_audit(result.audit)}"
+}
+
+priv fn override_apps(json: bool) -> str needs { Desktop } {
+    let apps = aether.omarchy.override_apps()
+    if json { return std.json.encode_pretty(apps) }
+    let lines = ["${padded(app.id, 12)} ${padded(app.file, 18)} (${app.keys.len()} keys: ${std.text.join(app.keys, ", ")})" for app in apps]
+    std.text.join(lines, "\n")
+}
+
+priv fn override_app(mut a: Args, json: bool) -> str needs { Desktop } fails { aether.Failure } {
+    let .Some(app) = next(mut a) else {
+        aether.fail_with("usage: aether override <app> [key=#rrggbb|key=]... [--clear]")?
+        return ""
+    }
+    let colors: aether.Table<str> = aether.Table.new()
+    let clear = false
+    while next(mut a) is .Some(token) {
+        if token == "--clear" { clear = true; continue }
+        if token.starts_with("-") { unknown_flag("override", token)? }
+        let pair = key_value(token)?
+        colors.insert(pair.before, pair.after.clone())
+    }
+    let params: Map<str, std.json.Value> = Map.new()
+    params.insert("app", text_value(app))
+    params.insert("colors", json_value(colors))
+    params.insert("clear", bool_value(clear))
+    print_snapshot(aether.editor.call("set_app_overrides", params)?, json)?
+}
+
+priv fn extract(mut a: Args, json: bool) -> str needs { Desktop } fails { aether.Failure } {
+    let path = ""
+    let mode = "normal"
+    let light: Option<bool> = .None
+    let name = ""
+    let headless = false
+    while next(mut a) is .Some(token) {
+        match token {
+            "--mode" | "-m" => mode = value(mut a, token)?
+            "--light" => light = .Some(true)
+            "--dark" => light = .Some(false)
+            "--name" | "-n" => name = value(mut a, token)?
+            "--headless" => headless = true
+            _ => {
+                if token.starts_with("-") { unknown_flag("extract", token)? }
+                if !path.is_empty() { aether.fail_with("unexpected argument: $token")? }
+                path = token.clone()
+            }
+        }
+    }
+    if headless {
+        if path.is_empty() { aether.fail_with("--headless extract requires an image path")? }
+        let colors = theme_from_image(path, if mode.is_empty() { "normal" } else { mode.clone() }, light ?? false)?
+        if json { return std.json.encode_pretty(colors) }
+        return std.text.join(["$key = ${colors.text(key)}" for key in colors.keys()], "\n")
+    }
+    let params: Map<str, std.json.Value> = Map.new()
+    if !path.is_empty() { params.insert("path", text_value(path)) }
+    params.insert("mode", text_value(mode))
+    if light is .Some(on) { params.insert("light", bool_value(on)) }
+    if !name.is_empty() { params.insert("name", text_value(name)) }
+    print_snapshot(aether.editor.call("extract_from_wallpaper", params)?, json)?
+}
+
+priv fn theme_from_image(path: str, mode_name: str, light: bool) -> aether.Table<str>
+    needs { std.sys.Fs } fails { aether.Failure }
+{
+    let .Some(mode) = aether.extract.Mode.parse(mode_name) else {
+        aether.fail_with("unknown extraction mode ${std.json.encode(mode_name)}")?
+        return aether.Table.new()
+    }
+    let colors = aether.extract.Colors.from_samples(aether.extract.load(path)?)?
+    aether.omarchy.editor_colors(colors.palette(mode, light), aether.Table.new(), light)
+}
+
+priv fn save(mut a: Args, json: bool) -> str needs { Desktop } fails { aether.Failure } {
+    let path = ""
+    let backup = false
+    let apply = false
+    while next(mut a) is .Some(token) {
+        match token {
+            "--path" | "-p" => path = value(mut a, token)?
+            "--backup" | "--archive-backup" => backup = true
+            "--apply" => apply = true
+            _ => unknown_flag("save", token)?
+        }
+    }
+    let params: Map<str, std.json.Value> = Map.new()
+    params.insert("path", text_value(path))
+    params.insert("archive_backup", bool_value(backup))
+    params.insert("apply", bool_value(apply))
+    let data = aether.editor.call("save_theme", params)?
+    if json { return pretty(data) }
+    let saved: Saved = read(data)?
+    let backup_note = if saved.backup_path.is_empty() { "" } else { " (backup: ${saved.backup_path})" }
+    let apply_note = if saved.applied { " and applied to Omarchy" } else { "" }
+    "Saved ${saved.saved_path}$backup_note$apply_note"
+}
+
+priv fn preview(mut a: Args, json: bool) -> str needs { Desktop } fails { aether.Failure } {
+    let revert = false
+    while next(mut a) is .Some(token) {
+        if token != "--revert" && token != "-r" { unknown_flag("preview", token)? }
+        revert = true
+    }
+    let params: Map<str, std.json.Value> = Map.new()
+    params.insert("revert", bool_value(revert))
+    let data = aether.editor.call("apply_preview", params)?
+    if json { return pretty(data) }
+    if revert { "Reverted desktop live preview" } else { "Applied temporary live preview to Omarchy desktop" }
+}

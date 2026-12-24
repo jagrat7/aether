@@ -1,0 +1,52 @@
+namespace aether.extract
+
+priv const FIXTURE: str = "../crates/aether-core/tests/fixtures/go-extraction.jsonl"
+
+@derive(std.Json)
+priv struct Reference {
+    image: str
+    dominant: Vec<WeightedColor>
+    light: bool
+    palettes: aether.Table<Vec<str>>
+}
+
+priv fn drawing(kind: str) -> Vec<u8> fails { image.Error } {
+    let swatches: [[u64; 3]; 8] = [
+        [34, 16, 66], [247, 234, 204], [205, 22, 78], [66, 156, 69],
+        [247, 200, 96], [57, 88, 219], [179, 62, 153], [49, 187, 202],
+    ]
+    let pixels: Vec<u8> = []
+    for y in 0..73u64 {
+        for x in 0..101u64 {
+            let v = 30 + (x * 2 + y) % 175
+            let s = x * 8 / 101
+            let rgb: [u64; 3] = if kind == "mono" { [v / 2, v, 98 + v / 2] }
+                else if kind == "grayscale" { [v, v, v] }
+                else { [swatches[s][0] + (x + y) % 8, swatches[s][1] + (x * 3 + y) % 9, swatches[s][2] + (x + y * 3) % 11] }
+            for channel in rgb { pixels.push(channel.to_u8()) }
+            pixels.push(if x < 6 { 50 } else if x >= 67 && x < 90 { 190 } else { 255 })
+        }
+    }
+    image.png_encode(image.Image { w: 101, h: 73, pixels: move pixels })?
+}
+
+test "every mode matches the recorded palettes" {
+    provide { std.sys.Host } {
+        let checked: u64 = 0
+        for line in std.sys.Fs.read_text(FIXTURE)?.lines() {
+            if line.is_empty() { continue }
+            let want: Reference = std.json.decode(line)?
+            let samples = decode_and_sample(drawing(want.image)?)?
+            assert dominant(samples, 8)? == want.dominant
+            let colors = Colors.from_samples(samples)?
+            for name in want.palettes.keys() {
+                let .Some(mode) = Mode.parse(name) else { assert false; return }
+                let got = colors.palette(mode, want.light)
+                let recorded = std.text.ascii_lower_str(std.text.join(want.palettes.get(name) ?? [], " "))
+                assert std.text.join(got, " ") == recorded
+                checked += 1
+            }
+        }
+        assert checked == 54
+    }
+}

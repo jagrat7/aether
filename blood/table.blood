@@ -1,0 +1,76 @@
+namespace aether
+
+pub struct Table<T> {
+    priv entries: std.BTreeMap<str, T>
+}
+
+pub fn Table.new<T>() -> Table<T> { Table { entries: std.BTreeMap.new() } }
+
+pub fn Table.len<T>(t: Table<T>) -> u64 { t.entries.len() }
+
+pub fn Table.is_empty<T>(t: Table<T>) -> bool { t.entries.is_empty() }
+
+pub fn Table.contains<T>(t: Table<T>, key: str) -> bool { t.entries.contains(key) }
+
+pub fn Table.get_view<T>(t: Table<T>, key: str) -> Option<view T> { t.entries.get_view(key) }
+
+pub fn Table.insert<T>(mut t: Table<T>, key: str, move value: T) {
+    t.entries.insert(key.clone(), move value)
+}
+
+pub fn Table.remove<T>(mut t: Table<T>, key: str) { let _ = t.entries.remove(key) }
+
+pub fn Table.keys<T>(t: Table<T>) -> Vec<str> { t.entries.keys_cloned() }
+
+pub fn Table.for_each<T>(t: Table<T>, f: (str, T) -> () fails E) fails E { t.entries.for_each(f)? }
+
+pub fn Table.get<T: std.Clone>(t: Table<T>, key: str) -> Option<T> { t.entries.get_cloned(key) }
+
+/// The text stored under `key`, or an empty string.
+pub fn Table.text(t: Table<str>, key: str) -> str { t.get(key) ?? "" }
+
+/// Whether `key` is present and on.
+pub fn Table.is_on(t: Table<bool>, key: str) -> bool { t.get(key) ?? false }
+
+impl<T: std.Eq> std.Eq for Table<T> {
+    fn eq(a: Self, b: Self) -> bool {
+        if a.len() != b.len() { return false }
+        let same = true
+        a.for_each { key, value =>
+            let matches = match b.get_view(key) {
+                .Some(other) => value == other
+                .None => false
+            }
+            same = same && matches
+        }
+        same
+    }
+}
+
+impl<T: std.Json> std.Json for Table<T> {
+    fn to_json(t: Self, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "{")
+        let first = true
+        t.for_each { key, value =>
+            if !first { std.json.put(mut out, mut at, ",") }
+            first = false
+            std.Json.to_json(key, mut out, mut at)
+            std.json.put(mut out, mut at, ":")
+            std.Json.to_json(value, mut out, mut at)
+        }
+        std.json.put(mut out, mut at, "}")
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> Table<T> fails { std.json.Bad } {
+        std.Json.from_json_at<Table<T>>(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> Table<T> fails { std.json.Bad } {
+        let entries = std.Json.from_json_at<Map<str, T>>(bytes, mut at, depth)?
+        let out = Table.new<T>()
+        for entry in move entries.into_entries() {
+            let (key, value) = move entry
+            out.entries.insert(move key, move value)
+        }
+        out
+    }
+    fn absent() -> Table<T> fails { std.json.Bad } { Table.new<T>() }
+}

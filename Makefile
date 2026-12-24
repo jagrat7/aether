@@ -1,4 +1,4 @@
-.PHONY: build dev test clippy clean install install-skill install-local
+.PHONY: build dev test clippy blood test-blood clean install install-skill install-local
 
 build:
 	cargo build --release -p aether-app
@@ -16,6 +16,14 @@ test:
 
 clippy:
 	cargo clippy --workspace --all-targets -- -D warnings
+
+blood:
+	mkdir -p build/bin
+	cd blood && blood pkg fetch && blood build aether.main -o ../build/bin/aether-blood.new
+	mv -f build/bin/aether-blood.new build/bin/aether-blood
+
+test-blood:
+	cd blood && blood pkg fetch && blood check && blood test --release
 
 install: build
 	install -Dm755 build/bin/aether /usr/local/bin/aether

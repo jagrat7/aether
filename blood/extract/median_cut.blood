@@ -1,0 +1,90 @@
+namespace aether.extract
+
+priv struct Bucket {
+    colors: Vec<aether.color.Lab>
+    l: f64
+    a: f64
+    b: f64
+}
+
+priv fn Bucket.new(move colors: Vec<aether.color.Lab>) -> Bucket {
+    let low = aether.color.Lab { l: std.f64.INFINITY, a: std.f64.INFINITY, b: std.f64.INFINITY }
+    let high = aether.color.Lab { l: std.f64.NEG_INFINITY, a: std.f64.NEG_INFINITY, b: std.f64.NEG_INFINITY }
+    for c in colors {
+        low = aether.color.Lab { l: low.l.min(c.l), a: low.a.min(c.a), b: low.b.min(c.b) }
+        high = aether.color.Lab { l: high.l.max(c.l), a: high.a.max(c.a), b: high.b.max(c.b) }
+    }
+    Bucket { colors: move colors, l: high.l - low.l, a: high.a - low.a, b: high.b - low.b }
+}
+
+priv fn Bucket.volume(k: Bucket) -> f64 { k.l * k.a * k.b * k.colors.len().to_f64() }
+
+priv fn Bucket.split(move k: Bucket) -> (Bucket, Bucket) {
+    let by_lightness = k.l * 1.2 >= k.a && k.l * 1.2 >= k.b
+    let by_a = k.a >= k.b
+    let sorted = move k.colors
+    if by_lightness {
+        sorted.sort_by { x, y => order(x.l, y.l) }
+    } else if by_a {
+        sorted.sort_by { x, y => order(x.a, y.a) }
+    } else {
+        sorted.sort_by { x, y => order(x.b, y.b) }
+    }
+    let middle = sorted.len() / 2
+    let upper = sorted.slice(middle, sorted.len())
+    sorted.truncate(middle)
+    (Bucket.new(move sorted), Bucket.new(move upper))
+}
+
+priv fn Bucket.average(k: Bucket) -> Cluster {
+    let n = k.colors.len().to_f64()
+    let sum = aether.color.Lab { l: 0.0, a: 0.0, b: 0.0 }
+    for c in k.colors { sum = aether.color.Lab { l: sum.l + c.l, a: sum.a + c.a, b: sum.b + c.b } }
+    Cluster {
+        hex: aether.color.Lab { l: sum.l / n, a: sum.a / n, b: sum.b / n }.to_hex(),
+        count: k.colors.len(),
+    }
+}
+
+priv struct Cluster {
+    hex: str
+    count: u64
+}
+
+priv fn order(a: f64, b: f64) -> Ordering {
+    if a < b { .Less } else if a > b { .Greater } else { .Equal }
+}
+
+priv fn median_cut(move colors: Vec<aether.color.Lab>, count: u64) -> Vec<Cluster> {
+    if colors.len() <= count {
+        let unique: Vec<Cluster> = []
+        for c in colors {
+            if !unique.any({ seen => c.distance(aether.color.Lab.from_hex(seen.hex)) < 0.01 }) {
+                unique.push(Cluster { hex: c.to_hex(), count: 1 })
+            }
+        }
+        return unique
+    }
+    let buckets: Vec<Bucket> = [Bucket.new(move colors)]
+    while buckets.len() < count {
+        let widest: Option<u64> = .None
+        let volume = 0.0
+        for i in 0..buckets.len() {
+            let candidate = buckets[i].volume()
+            if buckets[i].colors.len() > 1 && candidate > volume {
+                widest = .Some(i)
+                volume = candidate
+            }
+        }
+        let .Some(index) = widest else { break }
+        let .Some(bucket) = buckets.try_remove(index) else { break }
+        let (lower, upper) = Bucket.split(move bucket)
+        let _ = try buckets.insert(index, move upper)
+        let _ = try buckets.insert(index, move lower)
+    }
+    [bucket.average() for bucket in buckets]
+}
+
+priv fn sort_by_count(mut clusters: Vec<Cluster>) {
+    clusters.sort_by { a, b => b.count.cmp(a.count) }
+}
