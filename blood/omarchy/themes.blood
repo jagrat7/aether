@@ -1,0 +1,194 @@
+namespace aether.omarchy
+
+@derive(std.Json)
+@std.Json(rename_all: "camelCase")
+pub struct ThemeSummary {
+    name: str
+    slug: str
+    path: str
+    real_path: str
+    mode: str
+    colors: aether.Table<str>
+    background: str
+    foreground: str
+    accent: str
+    wallpaper_count: u64
+    is_current: bool
+    is_writable: bool
+    is_own: bool
+    @std.Json(omit_empty: true) tagline: Option<str> = .None
+    @std.Json(omit_empty: true) thumb: Option<str> = .None
+}
+
+pub fn env_or(name: str, fallback: str) -> str needs { std.sys.Env } {
+    let value = std.sys.Env.var(name) ?? ""
+    if value.is_empty() { fallback.clone() } else { value }
+}
+
+pub fn in_home(path: str) -> str needs { std.sys.Env } { std.path.join(env_or("HOME", ""), path) }
+
+priv fn stock_dir() -> str needs { std.sys.Env } { std.path.join(env_or("OMARCHY_PATH", "/usr/share/omarchy"), "themes") }
+
+priv fn has_kind(path: str, kind: std.sys.FileKind) -> bool needs { std.sys.Fs } {
+    let found: Option<bool> = try { std.sys.Fs.stat(std.sys.Fs.resolve(path)?)?.kind == kind }
+    found ?? false
+}
+
+priv fn is_dir(path: str) -> bool needs { std.sys.Fs } { has_kind(path, .Dir) }
+
+priv fn is_file(path: str) -> bool needs { std.sys.Fs } { has_kind(path, .File) }
+
+priv fn real_path(path: str) -> str needs { std.sys.Fs } { std.sys.Fs.resolve(path) ?? path.clone() }
+
+priv fn is_writable(dir: str) -> bool needs { std.sys.Env, std.sys.Fs } {
+    let real = real_path(dir)
+    let stock = real_path(stock_dir())
+    real != stock && !real.starts_with("$stock/") && is_dir(real)
+}
+
+pub fn current_theme() -> str needs { std.sys.Env, std.sys.Fs } {
+    let state = in_home(".local/state/omarchy/current")
+    for path in ["$state/theme.name", "$state/theme", in_home(".config/omarchy/current/theme.name")] {
+        let text: Option<str> = try std.sys.Fs.read_text(path)
+        let name = match text {
+            .Some(name) => name.trim()
+            .None => std.path.file_name(std.sys.Fs.read_link(path) ?? "") ?? ""
+        }
+        if !name.is_empty() { return name }
+    }
+    ""
+}
+
+priv fn sources() -> aether.Table<Vec<str>> needs { std.sys.Env, std.sys.Fs } {
+    let roots = std.path.split_paths(env_or("AETHER_EXTRA_THEME_DIRS", ""))
+    roots.push(in_home(".config/omarchy/themes"))
+    roots.push(stock_dir())
+    roots.push(in_home(".config/themes"))
+    let seen: Set<str> = Set.new()
+    let out: aether.Table<Vec<str>> = aether.Table.new()
+    for root in roots {
+        if root.is_empty() || !seen.insert(root.clone()) { continue }
+        for entry in std.sys.Fs.list(root) ?? [] {
+            let path = std.path.join(root, entry.name)
+            if !is_dir(path) { continue }
+            let folders = out.get(entry.name) ?? []
+            folders.push(move path)
+            out.insert(entry.name, move folders)
+        }
+    }
+    out
+}
+
+priv fn first_file(folders: Vec<str>, name: str) -> Option<str> needs { std.sys.Fs } {
+    for folder in folders {
+        let path = std.path.join(folder, name)
+        if is_file(path) { return .Some(path) }
+    }
+    .None
+}
+
+priv fn add_wallpapers(mut out: aether.Table<str>, dir: str) needs { std.sys.Fs } {
+    for entry in std.sys.Fs.list(dir) ?? [] {
+        let extension = std.text.ascii_lower_str(std.path.extension(entry.name) ?? "").trim_matches(".")
+        let is_wallpaper = extension == "jpg" || extension == "jpeg" || extension == "png" || extension == "webp"
+        if is_wallpaper { out.insert(entry.name, std.path.join(dir, entry.name)) }
+    }
+}
+
+priv fn wallpapers(name: str, folders: Vec<str>) -> Vec<str> needs { std.sys.Env, std.sys.Fs } {
+    let found: aether.Table<str> = aether.Table.new()
+    for i in 0..folders.len() { add_wallpapers(mut found, std.path.join(folders[folders.len() - 1 - i], "backgrounds")) }
+    add_wallpapers(mut found, std.path.join(in_home(".config/omarchy/backgrounds"), name))
+    [found.text(file) for file in found.keys()]
+}
+
+priv fn kitty_colors(folders: Vec<str>) -> aether.Table<str> needs { std.sys.Fs } {
+    let out: aether.Table<str> = aether.Table.new()
+    let .Some(path) = first_file(folders, "kitty.conf") else { return out }
+    for line in (std.sys.Fs.read_text(path) ?? "").lines() {
+        let words = line.split_whitespace()
+        if words.len() >= 2 && !words[0].starts_with("#") { out.insert(words[0], words[1].clone()) }
+    }
+    out
+}
+
+pub fn themes() -> Vec<ThemeSummary> needs { std.sys.Env, std.sys.Fs } {
+    let current = current_theme()
+    let by_name = sources()
+    [summary(name, by_name.get(name) ?? [], name == current) for name in by_name.keys()]
+}
+
+priv fn summary(name: str, folders: Vec<str>, is_current: bool) -> ThemeSummary needs { std.sys.Env, std.sys.Fs } {
+    let path = folders[0].clone()
+    let content: Option<str> = match first_file(folders, "colors.toml") {
+        .Some(file) => try std.sys.Fs.read_text(file)
+        .None => .None
+    }
+    let written = match content {
+        .Some(text) => parse_colors(text)
+        .None => kitty_colors(folders)
+    }
+    let terminal = terminal_colors(written)
+    let mode = mode_of(written, terminal[0])
+    let found = wallpapers(name, folders)
+    let is_link: Option<bool> = try { std.sys.Fs.lstat(path)?.kind is .Symlink }
+    let real = real_path(path)
+    ThemeSummary {
+        name: name.clone(),
+        slug: name.clone(),
+        is_writable: is_writable(real),
+        is_own: is_link ?? false,
+        real_path: move real,
+        path: move path,
+        colors: editor_colors(terminal, written, mode == "light"),
+        mode: move mode,
+        background: terminal[0].clone(),
+        foreground: terminal[7].clone(),
+        accent: written.get("accent") ?? terminal[4].clone(),
+        wallpaper_count: found.len(),
+        is_current,
+        tagline: match content {
+            .Some(text) => tagline(text, name)
+            .None => .None
+        },
+        thumb: found.get_cloned(0),
+    }
+}
+
+priv fn slug(name: str) -> str {
+    let out = ""
+    for c in std.text.lower(name.trim()).chars() {
+        let keep = (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '_'
+        if keep { std.text.push_char(mut out, c) } else if !out.ends_with("-") { out.push("-") }
+    }
+    out.trim_matches("-_")
+}
+
+/// Reads the colors of a theme given by name, folder or file. An empty name means the current one.
+pub fn load_colors(name_or_path: str) -> aether.Table<str> needs { std.sys.Env, std.sys.Fs } fails { aether.Failure } {
+    let trimmed = name_or_path.trim()
+    let target = if trimmed.is_empty() { current_theme() } else { move trimmed }
+    let path = if target.starts_with("~/") { in_home(target.strip_prefix("~/") ?? "") } else { target.clone() }
+    let file = if is_dir(path) { std.path.join(path, "colors.toml") }
+        else if is_file(path) { move path }
+        else { installed_colors_file(target)? }
+    let content = std.sys.Fs.read_text(file) catch {
+        std.sys.IoError { .. } => { aether.fail_with("could not read $file")?; "" }
+        std.Malformed { .. } => { aether.fail_with("$file is not text")?; "" }
+    }
+    let written = parse_colors(content)
+    let terminal = terminal_colors(written)
+    editor_colors(terminal, written, mode_of(written, terminal[0]) == "light")
+}
+
+priv fn installed_colors_file(name: str) -> str needs { std.sys.Env, std.sys.Fs } fails { aether.Failure } {
+    let by_name = sources()
+    let wanted = slug(name)
+    for candidate in by_name.keys() {
+        if std.text.ascii_lower_str(candidate) != std.text.ascii_lower_str(name) && candidate != wanted { continue }
+        let folders = by_name.get(candidate) ?? []
+        return first_file(folders, "colors.toml") ?? std.path.join(folders[0], "colors.toml")
+    }
+    aether.fail_with("theme ${std.json.encode(name)} not found")?
+    ""
+}

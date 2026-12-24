@@ -1,0 +1,60 @@
+namespace aether.omarchy
+
+priv const MAX_LETTERS: u64 = 72
+
+priv fn letters(text: str) -> str {
+    let out = ""
+    for c in std.text.lower(text).chars() {
+        if std.text.is_alphanumeric(c) { std.text.push_char(mut out, c) }
+    }
+    out
+}
+
+priv fn names_theme(text: str, theme: str) -> bool {
+    if theme.is_empty() { return false }
+    let candidate = letters(text)
+    if candidate == theme { return true }
+    let short = theme.strip_suffix("theme") ?? ""
+    !short.is_empty() && candidate == short
+}
+
+priv fn without_theme_name(text: str, theme: str) -> str {
+    for separator in [" / ", " — ", " - ", " | "] {
+        let .Some(parts) = (try text.split_once(separator)).ok() else { continue }
+        if names_theme(parts.before, theme) && !parts.after.trim().is_empty() { return parts.after.trim() }
+    }
+    text.clone()
+}
+
+/// The first sentence of the comment that opens `content`, skipping a line that only names the theme.
+pub fn tagline(content: str, theme_name: str) -> Option<str> {
+    let theme = letters(theme_name)
+    let paragraph: Vec<str> = []
+    for line in content.lines() {
+        let trimmed = line.trim()
+        if !trimmed.is_empty() && !trimmed.starts_with("#") { break }
+        let text = (trimmed.strip_prefix("#") ?? "").trim()
+        if text.is_empty() {
+            if paragraph.is_empty() { continue }
+            break
+        }
+        if !paragraph.is_empty() {
+            paragraph.push(move text)
+        } else if !names_theme(text, theme) {
+            paragraph.push(without_theme_name(text, theme))
+        }
+    }
+    let joined = std.text.join(paragraph, " ")
+    let end = std.num.min(joined.find(". ") ?? joined.len(), joined.find(": ") ?? joined.len())
+    let sentence: str = joined[0..end].trim()
+    while sentence.ends_with(".") { sentence = sentence[0..sentence.len() - 1].clone() }
+    if sentence.is_empty() { return .None }
+    let short = ""
+    let count: u64 = 0
+    for c in sentence.chars() {
+        count += 1
+        if count < MAX_LETTERS { std.text.push_char(mut short, c) }
+    }
+    if count <= MAX_LETTERS { return .Some(sentence.clone()) }
+    .Some("${short.trim_end()}…")
+}

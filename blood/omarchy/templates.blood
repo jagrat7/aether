@@ -1,0 +1,67 @@
+namespace aether.omarchy
+
+@derive(std.Json)
+pub struct OverrideApp {
+    id: str
+    label: str
+    file: str
+    keys: Vec<str>
+}
+
+priv const APPS: [(str, str, str); 8] = [
+    ("alacritty", "Alacritty", "alacritty.toml"),
+    ("btop", "Btop", "btop.theme"),
+    ("chromium", "Chromium", "chromium.theme"),
+    ("foot", "Foot", "foot.ini"),
+    ("ghostty", "Ghostty", "ghostty.conf"),
+    ("kitty", "Kitty", "kitty.conf"),
+    ("neovim", "Neovim", "neovim.lua"),
+    ("vscode", "VS Code", "vscode-theme.json"),
+]
+
+priv fn read_template(file: str) -> Option<str> needs { std.sys.Env, std.sys.Fs } {
+    let folders: Vec<str> = [in_home(".config/omarchy/themed")]
+    let root = env_or("OMARCHY_PATH", "")
+    if !root.is_empty() { folders.push(std.path.join(root, "default/themed")) }
+    folders.push("/usr/share/omarchy/default/themed")
+    folders.push(in_home(".local/share/omarchy/default/themed"))
+    for folder in folders {
+        let text: Option<str> = try std.sys.Fs.read_text(std.path.join(folder, "$file.tpl"))
+        if text is .Some(content) { return .Some(content.clone()) }
+    }
+    .None
+}
+
+priv fn token_key(token: str) -> str {
+    canonical_key(token.strip_suffix("_strip") ?? token.strip_suffix("_rgb") ?? token.clone())
+}
+
+priv fn template_keys(content: str) -> Vec<str> {
+    let used: Set<str> = Set.new()
+    let pieces = content.split("{{")
+    for i in 1..pieces.len() {
+        let .Some(end) = (try pieces[i].find("}}")).ok() else { continue }
+        let words = pieces[i][0..end].split_whitespace()
+        if words.is_empty() { continue }
+        if words.len() >= 3 && words[0].starts_with("mix") {
+            let _ = used.insert(token_key(words[1]))
+            let _ = used.insert(token_key(words[2]))
+        } else {
+            let _ = used.insert(token_key(words[0]))
+        }
+    }
+    let keys: Vec<str> = []
+    for key in aether.color.KEYS {
+        if used.contains(key) { keys.push(key.clone()) }
+    }
+    keys
+}
+
+pub fn override_apps() -> Vec<OverrideApp> needs { std.sys.Env, std.sys.Fs } {
+    let out: Vec<OverrideApp> = []
+    for app in APPS {
+        let .Some(content) = read_template(app.2) else { continue }
+        out.push(OverrideApp { id: app.0.clone(), label: app.1.clone(), file: app.2.clone(), keys: template_keys(content) })
+    }
+    out
+}

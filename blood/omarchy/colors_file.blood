@@ -1,0 +1,99 @@
+namespace aether.omarchy
+
+priv fn comment_start(value: str) -> u64 {
+    let quote: u8 = 0
+    let escaped = false
+    for i in 0..value.len() {
+        let c = value.byte(i)
+        if quote != 0 {
+            if c == quote && !escaped { quote = 0 }
+            escaped = quote == '"' && c == '\\' && !escaped
+        } else if c == '"' || c == '\'' {
+            quote = c
+        } else if c == '#' && i > 0 && (i != 1 || !value.starts_with("#")) {
+            return i
+        }
+    }
+    value.len()
+}
+
+priv fn unquoted(value: str) -> str {
+    if !value.starts_with("\"") { return value.trim_matches("'") }
+    std.json.decode<str>(value) ?? value.trim_matches("\"")
+}
+
+/// Every non-empty value in the file, by the key it was written under.
+pub fn parse_colors(content: str) -> aether.Table<str> {
+    let out: aether.Table<str> = aether.Table.new()
+    for line in content.lines() {
+        let text = line.trim()
+        if text.starts_with("#") { continue }
+        let .Some(at) = (try text.find("=")).ok() else { continue }
+        let raw = text[at + 1..text.len()].trim()
+        let value = unquoted(raw[0..comment_start(raw)].trim())
+        if !value.is_empty() { out.insert(text[0..at].trim(), move value) }
+    }
+    out
+}
+
+priv const ALIASES: [(str, str); 11] = [
+    ("bg", "background"),
+    ("fg", "foreground"),
+    ("dark_bg", "dark_background"),
+    ("darker_bg", "darker_background"),
+    ("lighter_bg", "lighter_background"),
+    ("dark_fg", "dark_foreground"),
+    ("light_fg", "light_foreground"),
+    ("bright_fg", "bright_foreground"),
+    ("purple", "magenta"),
+    ("bright_purple", "bright_magenta"),
+    ("selection_background", "selection"),
+]
+
+priv fn canonical_key(key: str) -> str {
+    for alias in ALIASES {
+        if alias.0 == key { return alias.1.clone() }
+    }
+    key.clone()
+}
+
+priv fn slot_keys(slot: u64) -> str {
+    match slot {
+        0 => "background bg color0 black"
+        1 => "red color1"
+        2 => "green color2"
+        3 => "yellow color3"
+        4 => "blue color4"
+        5 => "magenta purple color5"
+        6 => "cyan color6"
+        7 => "foreground fg color7 white light_foreground light_fg"
+        8 => "muted color8 bright_black dark_foreground dark_fg"
+        9 => "bright_red color9 red"
+        10 => "bright_green color10 green"
+        11 => "bright_yellow color11 yellow"
+        12 => "bright_blue color12 blue"
+        13 => "bright_magenta bright_purple color13 magenta purple"
+        14 => "bright_cyan color14 cyan"
+        _ => "bright_foreground bright_fg color15 bright_white foreground light_foreground light_fg"
+    }
+}
+
+priv fn first_of(values: aether.Table<str>, keys: str) -> str {
+    for key in keys.split(" ") {
+        let value = values.text(key)
+        if !value.is_empty() { return value }
+    }
+    ""
+}
+
+pub fn terminal_colors(values: aether.Table<str>) -> Vec<str> { [first_of(values, slot_keys(slot)) for slot in 0..16] }
+
+/// `light` or `dark`: what the file says, or else what its background looks like.
+pub fn mode_of(values: aether.Table<str>, background: str) -> str {
+    let declared = std.text.ascii_lower_str(if values.contains("mode") { values.text("mode") } else { values.text("theme_type") })
+    if declared == "light" || declared == "dark" { return declared }
+    let flag = std.text.ascii_lower_str(values.text("light_mode"))
+    if flag == "true" || flag == "1" || flag == "yes" { return "light" }
+    if flag == "false" || flag == "0" || flag == "no" { return "dark" }
+    if aether.color.is_hex(background) && aether.color.relative_luminance(background) >= 0.35 { "light" } else { "dark" }
+}
