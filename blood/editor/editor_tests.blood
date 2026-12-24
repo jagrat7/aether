@@ -1,0 +1,116 @@
+namespace aether.editor
+
+priv const RECORDING: str = "editor/recorded_session.json"
+
+/// A session recorded from the Rust editor: what was asked, what it answered, and the files it
+/// left behind.
+@derive(std.Json)
+priv struct Recording {
+    steps: Vec<Step>
+    files: aether.Table<str>
+}
+
+/// One of: a file changed by someone else, an editor opened, or a request.
+@derive(std.Json)
+priv struct Step {
+    write: str = ""
+    text: str = ""
+    open: Option<str> = .None
+    request: std.json.Value = .Null
+    answer: Option<Answer> = .None
+}
+
+@derive(std.Json, Eq)
+priv struct Answer {
+    ok: bool
+    state: Option<State> = .None
+}
+
+@derive(std.Json, Eq)
+@std.Json(rename_all: "camelCase")
+priv struct State {
+    @std.Json(flatten: true) look: aether.omarchy.Look
+    shifts: aether.Table<aether.color.Shift>
+    locked_keys: aether.Table<bool>
+    active_wallpaper: str
+    active_variant: str
+    variants: Vec<VariantName>
+    hand_written_apps: Vec<str>
+    dirty: bool
+    restored_from_draft: bool
+}
+
+@derive(std.Json, Eq)
+priv struct VariantName {
+    name: str
+    mode: str
+}
+
+/// `save_theme` puts the editor's state one level down.
+priv fn read_answer(reply: str) -> Answer fails { std.json.Bad } {
+    let root = std.json.Cursor.new(reply)
+    if !root.field("ok")?.as_bool()? { return Answer { ok: false } }
+    let data = root.field("data")?
+    Answer { ok: true, state: .Some((data.get_field("state")? ?? data).decode<State>()?) }
+}
+
+priv bundle PretendMachine = {
+    std.sys.MemFs, std.sys.Env.Test, std.sys.Clock.Fixed, std.sys.Process.Test
+}
+
+priv fn move_in() needs { std.sys.Env.TestControl } {
+    std.sys.Env.Test.set("HOME", "/home/ana")
+    std.sys.Env.Test.set("OMARCHY_PATH", "/home/ana/omarchy")
+}
+
+test "a recorded session gives the answers and files the Rust editor gave" {
+    let recording: Recording = provide { std.sys.Host } { std.json.decode(std.sys.Fs.read_text(RECORDING)?)? }
+    provide { PretendMachine } {
+        move_in()
+        let editors: Vec<Editor> = []
+        let answers: u64 = 0
+        for step in recording.steps {
+            if !step.write.is_empty() { aether.write_file(step.write, step.text, 0o644)?; continue }
+            if step.open is .Some(theme) {
+                editors.clear()
+                editors.push(Editor.open(if theme.is_empty() { last_theme() } else { theme.clone() })?)
+                continue
+            }
+            let seen = read_answer(answer(mut editors[0], std.json.encode(step.request)))?
+            assert step.answer == Option.Some(seen)
+            answers += 1
+        }
+        assert answers > 30
+        for path in recording.files.keys() { assert std.sys.Fs.read_text(path)? == recording.files.text(path) }
+    }
+}
+
+test "undo and redo walk through edits and a save keeps a backup" {
+    provide { PretendMachine } {
+        move_in()
+        let file = "/home/ana/.config/omarchy/themes/cream/colors.toml"
+        let original = "mode = \"light\"\nbackground = \"#f5e2b9\"\nforeground = \"#3b352c\" # ink\naccent = \"#9b6d00\"\n"
+        aether.write_file(file, original, 0o644)?
+        let e = Editor.open("cream")?
+        let none: aether.Table<str> = aether.Table.new()
+        for hex in ["#111111", "#222222"] {
+            let colors: aether.Table<str> = aether.Table.new()
+            colors.insert("accent", hex.clone())
+            e.set_colors(colors, "", none)?
+        }
+        e.undo()?
+        assert e.snapshot().look.colors.text("accent") == "#111111"
+        e.redo()?
+        assert e.snapshot().look.colors.text("accent") == "#222222"
+        e.undo()?
+        e.undo()?
+        assert !e.snapshot().dirty
+        assert (try e.undo()) is .Err(_)
+        e.redo()?
+
+        let saved = e.save(SaveRequest { archive_backup: true })?
+        assert std.sys.Fs.read_text(file)? == original.replace("#9b6d00", "#111111")
+        assert std.sys.Fs.read_text(saved.backup_path)? == original
+        assert !saved.state.dirty
+    }
+}

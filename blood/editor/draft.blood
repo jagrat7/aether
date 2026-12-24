@@ -1,0 +1,157 @@
+namespace aether.editor
+
+priv const FORMAT: u64 = 1
+priv const ORIGINAL: str = "Original"
+
+@derive(std.Json, Copy, Eq)
+@std.Json(rename_all: "lowercase")
+pub enum Source { Original, Agent, Pin, Wallpaper }
+
+/// A named palette kept beside the one being edited.
+@derive(std.Json, Eq)
+pub struct Variant {
+    name: str
+    @std.Json(omit_empty: true) description: str = ""
+    mode: str = ""
+    colors: aether.Table<str> = aether.Table.new()
+    source: Source = .Agent
+}
+
+/// Unsaved work on one theme. The Rust studio reads and writes the same file.
+@derive(std.Json, Eq)
+@std.Json(rename_all: "camelCase")
+pub struct Draft {
+    version: u64 = FORMAT
+    theme_name: str
+    theme_dir: str
+    colors_path: str
+    saved_at_unix_ms: u64 = 0
+    /// The `colors.toml` this work started from.
+    disk_sha256: str
+    @std.Json(flatten: true) look: aether.omarchy.Look
+    /// The colors before `shifts`.
+    base_colors: aether.Table<str>
+    explicit_keys: Vec<str>
+    shifts: aether.Table<aether.color.Shift>
+    locked_keys: aether.Table<bool>
+    active_wallpaper: str
+    variants: Vec<Variant>
+    active_variant: str
+    compare: str = ""
+    picker: str = ""
+    plane: str = ""
+    instrument: str = ""
+}
+
+/// A draft with nothing changed yet.
+pub fn Draft.of(theme: aether.omarchy.Theme) -> Draft {
+    let draft = Draft {
+        theme_name: "",
+        theme_dir: "",
+        colors_path: "",
+        disk_sha256: "",
+        look: theme.look.clone(),
+        base_colors: theme.look.colors.clone(),
+        explicit_keys: [],
+        shifts: aether.Table.new(),
+        locked_keys: aether.Table.new(),
+        active_wallpaper: theme.active_wallpaper.clone(),
+        variants: [Variant {
+            name: ORIGINAL,
+            description: "Loaded from colors.toml",
+            mode: theme.look.mode.clone(),
+            colors: theme.look.colors.clone(),
+            source: .Original,
+        }],
+        active_variant: ORIGINAL,
+        compare: ORIGINAL,
+    }
+    draft.follow(theme)
+    draft
+}
+
+/// Points the draft at `theme` as it is on disk now, keeping the edits.
+pub fn Draft.follow(mut d: Draft, theme: aether.omarchy.Theme) {
+    d.theme_name = theme.name.clone()
+    d.theme_dir = theme.dir.clone()
+    d.colors_path = theme.colors_path.clone()
+    d.disk_sha256 = theme.sha256.clone()
+    d.explicit_keys = theme.written_colors.clone()
+    d.follow_original(theme)
+}
+
+pub fn Draft.follow_original(mut d: Draft, theme: aether.omarchy.Theme) {
+    for i in 0..d.variants.len() {
+        if d.variants[i].name != ORIGINAL { continue }
+        d.variants[i].mode = theme.look.mode.clone()
+        d.variants[i].colors = theme.look.colors.clone()
+    }
+}
+
+/// Whether the draft holds work that saving `colors.toml` doesn't keep.
+pub fn Draft.has_more_than_colors(d: Draft) -> bool {
+    let shifted = false
+    d.shifts.for_each { _, shift => if !shift.is_zero() { shifted = true } }
+    shifted || !d.locked_keys.is_empty() || d.variants.any({ v => v.name != ORIGINAL })
+}
+
+pub fn Draft.differs_from(d: Draft, theme: aether.omarchy.Theme) -> bool {
+    d.has_more_than_colors() || d.look != theme.look || d.active_wallpaper != theme.active_wallpaper
+}
+
+pub fn Draft.variant(d: Draft, name: str) -> Option<u64> {
+    let wanted = std.text.ascii_lower_str(name)
+    d.variants.find_index { v => std.text.ascii_lower_str(v.name) == wanted }
+}
+
+priv fn state_dir() -> str needs { std.sys.Env } {
+    let state = aether.omarchy.env_or("XDG_STATE_HOME", aether.omarchy.in_home(".local/state"))
+    aether.omarchy.env_or("AETHER_STATE_DIR", std.path.join(state, "aether"))
+}
+
+priv fn draft_path(colors_path: str) -> str needs { std.sys.Env, std.sys.Fs } {
+    let real = std.sys.Fs.resolve(colors_path) ?? colors_path.clone()
+    std.path.join(state_dir(), "drafts/${aether.sha256(real)}.json")
+}
+
+priv fn read_draft(colors_path: str) -> Option<Draft>
+    needs { std.sys.Env, std.sys.Fs } fails { aether.Failure }
+{
+    let path = draft_path(colors_path)
+    let text = aether.read_file(path)?
+    let .Some(json) = text else { return .None }
+    let draft = std.json.decode<Draft>(json) catch {
+        bad => fail aether.Failure {
+            message: "the unsaved draft at $path is damaged (${std.json.Bad.format(bad)}); move it away to open the theme without it"
+        }
+    }
+    if draft.version == FORMAT { .Some(draft) } else { .None }
+}
+
+priv fn write_draft(draft: Draft) needs { std.sys.Env, std.sys.Fs, std.sys.Clock } fails { aether.Failure } {
+    let dated = Draft { saved_at_unix_ms: (std.sys.Clock.wall().ns / 1_000_000).to_u64(), ..draft.clone() }
+    aether.write_file(draft_path(draft.colors_path), "${std.json.encode(dated)}\n", 0o600)?
+}
+
+/// What the Rust studio remembers between runs. Aether only fills in the theme to reopen and
+/// leaves the rest alone.
+priv fn session_path() -> str needs { std.sys.Env } { std.path.join(state_dir(), "session.json") }
+
+priv fn remember_theme(draft: Draft) needs { std.sys.Env, std.sys.Fs } fails { aether.Failure } {
+    let session: Map<str, std.json.Value> = std.json.decode(aether.read_file(session_path())? ?? "{}") ?? Map.new()
+    session.insert("version", std.json.Value.from_u64(FORMAT))
+    session.insert("lastThemePath", std.json.Value.Str(draft.colors_path.clone()))
+    session.insert("lastThemeName", std.json.Value.Str(draft.theme_name.clone()))
+    aether.write_file(session_path(), "${std.json.encode(session)}\n", 0o600)?
+}
+
+/// The theme that was open last, or the desktop's current one.
+pub fn last_theme() -> str needs { std.sys.Env, std.sys.Fs } {
+    let text: Option<str> = try std.sys.Fs.read_text(session_path())
+    let session: Map<str, std.json.Value> = std.json.decode(text ?? "{}") ?? Map.new()
+    let path = match session.get_view("lastThemePath") {
+        .Some(.Str(path)) => path.clone()
+        _ => ""
+    }
+    if !path.is_empty() && (std.sys.Fs.exists(path) ?? false) { path } else { aether.omarchy.current_theme() }
+}

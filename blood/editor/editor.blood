@@ -1,0 +1,231 @@
+namespace aether.editor
+
+priv const MAX_UNDO: u64 = 100
+
+/// What an editor needs from the machine it runs on.
+pub bundle Machine = { std.sys.Env, std.sys.Fs, std.sys.Clock, std.sys.Process }
+
+/// One open theme and the unsaved work on it. Each edit is on disk before its call returns, so
+/// closing or crashing loses nothing.
+pub struct Editor {
+    priv disk: aether.omarchy.Theme
+    priv draft: Draft
+    priv undo: Vec<Draft> = []
+    priv redo: Vec<Draft> = []
+    priv added_wallpapers: Vec<str> = []
+    /// When the restored draft was last saved, if this theme had one.
+    priv restored: Option<u64> = .None
+}
+
+/// Everything a client can see of an editor.
+@derive(std.Json, Eq)
+@std.Json(rename_all: "camelCase")
+pub struct Snapshot {
+    theme_name: str
+    theme_dir: str
+    colors_path: str
+    is_writable: bool
+    is_omarchy_theme: bool
+    @std.Json(flatten: true) look: aether.omarchy.Look
+    base_colors: aether.Table<str>
+    explicit_keys: Vec<str>
+    shifts: aether.Table<aether.color.Shift>
+    locked_keys: aether.Table<bool>
+    wallpapers: Option<Vec<str>>
+    active_wallpaper: str
+    variants: Vec<Variant>
+    active_variant: str
+    hand_written_apps: Vec<str>
+    dirty: bool
+    audit: aether.color.AuditReport
+    restored_from_draft: bool
+    draft_saved_at: Option<u64>
+    can_undo: bool
+    can_redo: bool
+}
+
+pub fn Editor.snapshot(e: Editor) -> Snapshot {
+    let d = e.draft.clone()
+    let wallpapers = e.disk.wallpapers.clone()
+    for path in e.added_wallpapers { add_once(mut wallpapers, path) }
+    add_once(mut wallpapers, d.active_wallpaper)
+    Snapshot {
+        theme_name: d.theme_name,
+        theme_dir: d.theme_dir,
+        colors_path: d.colors_path,
+        is_writable: e.disk.is_writable,
+        is_omarchy_theme: e.disk.is_omarchy_theme,
+        audit: aether.color.audit(d.look.colors, aether.color.AuditOptions {}),
+        dirty: d.look != e.disk.look,
+        look: d.look,
+        base_colors: d.base_colors,
+        explicit_keys: d.explicit_keys,
+        shifts: d.shifts,
+        locked_keys: d.locked_keys,
+        wallpapers: if wallpapers.is_empty() { .None } else { .Some(wallpapers) },
+        active_wallpaper: d.active_wallpaper,
+        variants: d.variants,
+        active_variant: d.active_variant,
+        hand_written_apps: e.disk.hand_written_apps.clone(),
+        restored_from_draft: e.restored is .Some(_),
+        draft_saved_at: e.restored,
+        can_undo: !e.undo.is_empty(),
+        can_redo: !e.redo.is_empty(),
+    }
+}
+
+priv fn add_once(mut paths: Vec<str>, path: str) {
+    if !path.is_empty() && !paths.contains(path) { paths.push(path.clone()) }
+}
+
+/// Opens a theme by name, folder or file, with any unsaved work it had.
+pub fn Editor.open(theme: str) -> Editor needs { Machine } fails { aether.Failure } {
+    let disk = aether.omarchy.load_theme(theme)?
+    let e = Editor { draft: Draft.of(disk), disk: move disk }
+    if read_draft(e.disk.colors_path)? is .Some(saved) && saved.differs_from(e.disk) {
+        e.restored = .Some(saved.saved_at_unix_ms)
+        e.restore(saved.clone())
+    }
+    remember_theme(e.draft)?
+    e
+}
+
+/// Goes on with `saved`, or keeps it as a variant when `colors.toml` has changed since.
+priv fn Editor.restore(mut e: Editor, move saved: Draft) {
+    if saved.disk_sha256 != e.disk.sha256 {
+        let variants = saved.variants.clone()
+        variants.retain { v => v.name != ORIGINAL }
+        for i in 0..variants.len() {
+            if std.text.ascii_lower_str(variants[i].name) != "unsaved draft" { continue }
+            let number: u64 = 2
+            while variants.any({ v => std.text.ascii_lower_str(v.name) == "unsaved draft ($number)" }) { number += 1 }
+            variants[i].name = "Unsaved draft ($number)"
+        }
+        e.draft.variants.push(Variant {
+            name: "Unsaved draft",
+            description: "Recovered after colors.toml changed on disk",
+            mode: saved.look.mode.clone(),
+            colors: saved.look.colors.clone(),
+            source: .Pin,
+        })
+        e.draft.variants.append_move(move variants)
+        return
+    }
+    let explicit_keys = saved.explicit_keys.clone()
+    if saved.variant(ORIGINAL) is .None {
+        saved.variants.insert(0, e.draft.variants[0].clone()) ?? ()
+    }
+    saved.follow(e.disk)
+    saved.explicit_keys = move explicit_keys
+    e.draft = move saved
+}
+
+/// Makes `next` the draft, as one step that can be undone.
+priv fn commit(mut e: Editor, move next: Draft) needs { Machine } fails { aether.Failure } {
+    if next == e.draft { return }
+    e.keep(next)?
+    if e.undo.len() == MAX_UNDO { let _ = try e.undo.remove(0) }
+    e.undo.push(std.mem.replace(mut e.draft, move next))
+    e.redo.clear()
+}
+
+/// Stores `draft` on disk, or clears what's there when it holds no work.
+priv fn Editor.keep(mut e: Editor, draft: Draft) needs { Machine } fails { aether.Failure } {
+    if draft.differs_from(e.disk) { write_draft(draft)? } else { e.forget(draft)? }
+}
+
+priv fn Editor.forget(mut e: Editor, draft: Draft) needs { Machine } fails { aether.Failure } {
+    aether.remove_file(draft_path(draft.colors_path))?
+    e.restored = .None
+}
+
+pub fn Editor.undo(mut e: Editor) needs { Machine } fails { aether.Failure } {
+    if e.undo.is_empty() { aether.fail_with("nothing to undo")? }
+    let now = e.draft.clone()
+    e.step_to(e.undo[e.undo.len() - 1].clone())?
+    e.undo.truncate(e.undo.len() - 1)
+    e.redo.push(move now)
+}
+
+pub fn Editor.redo(mut e: Editor) needs { Machine } fails { aether.Failure } {
+    if e.redo.is_empty() { aether.fail_with("nothing to redo")? }
+    let now = e.draft.clone()
+    e.step_to(e.redo[e.redo.len() - 1].clone())?
+    e.redo.truncate(e.redo.len() - 1)
+    e.undo.push(move now)
+}
+
+priv fn Editor.step_to(mut e: Editor, move draft: Draft) needs { Machine } fails { aether.Failure } {
+    draft.disk_sha256 = e.disk.sha256.clone()
+    draft.follow_original(e.disk)
+    e.keep(draft)?
+    e.draft = move draft
+}
+
+/// Drops all unsaved work and reads the theme again. Undo brings the work back.
+pub fn Editor.reload(mut e: Editor) needs { Machine } fails { aether.Failure } {
+    e.disk = aether.omarchy.load_theme(e.draft.colors_path)?
+    e.added_wallpapers.clear()
+    e.restored = .None
+    commit(mut e, Draft.of(e.disk))?
+}
+
+@derive(std.Json)
+@std.Json(deny_unknown_fields: true)
+pub struct SaveRequest {
+    path: str = ""
+    archive_backup: bool = false
+    apply: bool = false
+}
+
+@derive(std.Json)
+@std.Json(rename_all: "camelCase")
+pub struct Saved {
+    saved_path: str
+    @std.Json(omit_empty: true) backup_path: str = ""
+    applied: bool
+    state: Snapshot
+}
+
+/// Writes the draft into the theme's folder, or into another `colors.toml` when `path` says so.
+pub fn Editor.save(mut e: Editor, request: SaveRequest) -> Saved needs { Machine } fails { aether.Failure } {
+    let asked = request.path.trim()
+    let target = if asked.is_empty() { e.draft.colors_path.clone() } else { move asked }
+    let is_folder: Option<bool> = try { std.sys.Fs.stat(std.sys.Fs.resolve(target)?)?.kind is .Dir }
+    let path = if is_folder ?? false { std.path.join(target, "colors.toml") } else { move target }
+    let same_theme = (std.sys.Fs.resolve(path) ?? "") == (std.sys.Fs.resolve(e.draft.colors_path) ?? path.clone())
+
+    let draft = e.draft.clone()
+    let keys = draft.explicit_keys.clone()
+    for key in draft.look.colors.keys() {
+        let changed = draft.look.colors.text(key) != e.disk.look.colors.text(key)
+        if (changed || !same_theme) && !keys.contains(key) { keys.push(key.clone()) }
+    }
+    let files = aether.omarchy.AppFiles.render(std.path.parent(path) ?? ".", draft.look)?
+    let backup = aether.omarchy.save_colors(path, draft.look, keys, request.archive_backup)?
+    let written = try files.write()
+
+    e.disk = aether.omarchy.load_theme(path)?
+    if written is .Ok(_) {
+        if draft.shifts.is_empty() { draft.base_colors = e.disk.look.colors.clone() }
+        draft.look = e.disk.look.clone()
+    }
+    draft.follow(e.disk)
+    if !same_theme {
+        e.undo.clear()
+        e.redo.clear()
+    }
+    remember_theme(draft)?
+    if written is .Err(_) || draft.has_more_than_colors() { e.keep(draft)? } else { e.forget(draft)? }
+    e.draft = move draft
+    if written is .Err(failure) { fail failure.clone() }
+    if request.apply {
+        if e.disk.is_omarchy_theme { aether.omarchy.apply_theme(e.disk.name)? } else { e.start_preview()? }
+    }
+    Saved { saved_path: move path, backup_path: backup ?? "", applied: request.apply, state: e.snapshot() }
+}
+
+/// Shows the draft on the desktop without saving it.
+pub fn Editor.start_preview(e: Editor) needs { Machine } fails { aether.Failure } {
+    aether.omarchy.start_preview(e.draft.look)?
+}

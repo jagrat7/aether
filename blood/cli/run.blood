@@ -1,6 +1,6 @@
 namespace aether.cli
 
-bundle Desktop = { std.sys.Env, std.sys.Fs, std.sys.Stdio, std.sys.Unix, std.sys.Net, std.sys.Poll }
+priv bundle Desktop = { aether.editor.Serving }
 
 pub fn run(arguments: Vec<str>) -> str needs { Desktop } fails { aether.Failure } {
     if arguments.is_empty() || arguments[0] == "--help" || arguments[0] == "-h" { return usage() }
@@ -13,6 +13,10 @@ pub fn run(arguments: Vec<str>) -> str needs { Desktop } fails { aether.Failure 
         if token == "--json" { json = true } else { a.tokens.push(move token) }
     }
     match command {
+        "serve" => {
+            aether.editor.serve(next(mut a) ?? aether.editor.last_theme())?
+            ""
+        }
         "themes" | "list-themes" => themes(mut a, json)?
         "launch" | "launch-editor" => launch(mut a, json)?
         "open" | "open-theme" => named("open_theme", "theme", "usage: aether open <theme|path>", mut a, json)?
@@ -20,6 +24,7 @@ pub fn run(arguments: Vec<str>) -> str needs { Desktop } fails { aether.Failure 
         "set" | "set-colors" => set(mut a, json)?
         "shift" | "shift-colors" => shift(mut a, json)?
         "reset" | "reset-shifts" => reset(mut a, json)?
+        "undo" | "redo" => print_snapshot(aether.editor.call(command, Map.new())?, json)?
         "variants" => print_variants(state()?, json)?
         "variant" => variant(mut a, json)?
         "select-variant" => named("select_variant", "name", "usage: aether select-variant <name>", mut a, json)?

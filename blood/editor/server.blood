@@ -1,0 +1,166 @@
+namespace aether.editor
+
+priv const MAX_REQUEST_BYTES: u64 = 4_194_304
+priv const LISTENER: u64 = 0
+priv const STOP: u64 = 1
+priv const FIRST_CLIENT: u64 = 2
+
+pub bundle Serving = { Machine, std.sys.Stdio, std.sys.Unix, std.sys.Net, std.sys.Poll, std.sys.Signals }
+
+/// One connection. It's held by its raw descriptor because a `Map` can't hold a `std.os.Fd`.
+priv struct Client {
+    fd: i32
+    inbox: std.bytes.Bytes
+    outbox: std.bytes.Bytes
+}
+
+/// Opens `theme` and answers requests on the socket until the process is told to stop.
+pub fn serve(theme: str) needs { Serving } fails { aether.Failure } {
+    let path = socket_path()
+    let lock = take_lock("$path.pid")?
+    defer std.sys.Fs.close_quiet(move lock)
+    defer { let _ = try std.sys.Fs.remove("$path.pid") }
+    if is_running() { aether.fail_with("Aether is already open (something answers at $path)")? }
+    let e = Editor.open(theme)?
+    try {
+        remove_stale_socket(path)?
+        let listener = std.sys.Unix.listen(path, 64)?
+        defer std.sys.Net.close_quiet(move listener)
+        defer { let _ = try std.sys.Fs.remove(path) }
+        std.sys.Net.set_nonblocking(listener, true)?
+        let signals = std.sys.Signals.open([.Int, .Term, .Hup])?
+        defer signals.close()?
+        let poller = std.sys.Poll.open()?
+        defer std.sys.Poll.close(mut poller)?
+        std.sys.Poll.register_fd(mut poller, listener.borrow(), std.sys.Token { raw: LISTENER }, std.sys.Interest.of(.Readable))?
+        if std.sys.Signals.poll_fd(signals) is .Some(fd) {
+            std.sys.Poll.register_fd(mut poller, fd, std.sys.Token { raw: STOP }, std.sys.Interest.of(.Readable))?
+        }
+        std.sys.Stdio.write_out("Editing ${e.disk.name}. Every aether command now works on it. Press Ctrl+C to stop.\n")?
+        answer_clients(mut e, listener, mut poller)?
+    } catch {
+        std.sys.IoError { kind, path } => aether.fail_with("the editor stopped: ${kind.message()} $path")?
+        failure => fail failure
+    }
+}
+
+/// The Rust studio locks the same file, so only one of the two is ever open.
+priv fn take_lock(path: str) -> std.os.Fd needs { std.sys.Fs } fails { aether.Failure } {
+    try {
+        let folder = std.path.parent(path) ?? "."
+        std.sys.Fs.make_dir_all(std.path.parent(folder) ?? ".")?
+        if !std.sys.Fs.exists(folder)? { std.sys.Fs.create_dir_mode(folder, 0o700)? }
+        let fd = std.sys.Fs.open_mode_os(std.path.OsPath.from_str(path), .ReadWriteCreateNoFollow, 0o600)?
+        let locked = try std.sys.Fs.lock(fd, .ExclusiveNonBlocking)
+        if locked is .Err(e) {
+            std.sys.Fs.close_quiet(move fd)
+            fail e.clone()
+        }
+        fd
+    } catch {
+        std.sys.IoError { kind, .. } => {
+            if kind is .WouldBlock { fail aether.Failure { message: "Aether is already open; close it first" } }
+            fail aether.Failure { message: "could not lock $path: ${kind.message()}" }
+        }
+    }
+}
+
+priv fn remove_stale_socket(path: str) needs { std.sys.Fs } fails { std.sys.IoError, aether.Failure } {
+    if !std.sys.Fs.exists(path)? { return }
+    if !(std.sys.Fs.stat(path)?.kind is .Other) { aether.fail_with("$path is in the way and isn't a socket")? }
+    std.sys.Fs.remove(path)?
+}
+
+priv fn answer_clients(mut e: Editor, listener: std.os.Fd, mut poller: std.sys.Poller)
+    needs { Serving } fails { std.sys.IoError }
+{
+    let clients: Map<i32, Client> = Map.new()
+    let events: Vec<std.sys.PollEvent> = []
+    defer hang_up_all(mut clients)
+    loop {
+        let _ = std.sys.Poll.wait(mut poller, mut events, .None)?
+        for event in events {
+            if event.token.raw == STOP { return }
+            if event.token.raw == LISTENER {
+                accept_clients(listener, mut poller, mut clients)?
+                continue
+            }
+            let fd = (event.token.raw - FIRST_CLIENT).to_i32()
+            let .Some(client) = clients.remove(fd) else { continue }
+            if client.turn(mut e) {
+                let interest = if client.outbox.is_empty() { std.sys.Interest.of(.Readable) } else { std.sys.Interest.of(.Writable) }
+                std.sys.Poll.modify(mut poller, fd, event.token, interest)?
+                clients.insert(fd, move client)
+            } else {
+                std.sys.Poll.deregister(mut poller, fd)?
+                client.hang_up()
+            }
+        }
+    }
+}
+
+priv fn accept_clients(listener: std.os.Fd, mut poller: std.sys.Poller, mut clients: Map<i32, Client>)
+    needs { std.sys.Net, std.sys.Unix, std.sys.Poll } fails { std.sys.IoError }
+{
+    while (try std.sys.Unix.accept(listener)).ok() is .Some(connection) {
+        let user: Option<u32> = try {
+            std.sys.Net.set_nonblocking(connection, true)?
+            std.sys.Unix.peer(connection)?.uid()
+        }
+        if user is .None || user != std.os.current_euid() {
+            std.sys.Net.close_quiet(move connection)
+            continue
+        }
+        let fd = std.os.into_raw(move connection)
+        std.sys.Poll.register(mut poller, fd, std.sys.Token { raw: fd.to_u64() + FIRST_CLIENT }, std.sys.Interest.of(.Readable))?
+        clients.insert(fd, Client { fd, inbox: std.bytes.Bytes.new(), outbox: std.bytes.Bytes.new() })
+    }
+}
+
+/// Reads what arrived, answers every whole line, and sends as much as fits. False once the
+/// connection is over.
+priv fn Client.turn(mut c: Client, mut e: Editor) -> bool needs { Machine, std.sys.Net } {
+    if c.outbox.is_empty() && !c.receive() { return false }
+    loop {
+        let end = std.bytes.find_byte(c.inbox, 0, c.inbox.len(), '\n')
+        if end == c.inbox.len() { break }
+        let reply = answer(mut e, c.inbox.view_range(0, end))
+        c.outbox.push_str("$reply\n")
+        c.inbox.consume(end + 1)
+    }
+    c.inbox.len() <= MAX_REQUEST_BYTES && c.send()
+}
+
+priv fn Client.receive(mut c: Client) -> bool needs { std.sys.Net } {
+    let fd = std.os.from_raw(c.fd)
+    let got = try std.sys.Net.recv_upto(fd, mut c.inbox, 65_536)
+    let _ = std.os.into_raw(move fd)
+    match got {
+        .Ok(count) => count > 0
+        .Err(e) => e.kind is .WouldBlock || e.is_interrupted()
+    }
+}
+
+priv fn Client.send(mut c: Client) -> bool needs { std.sys.Net } {
+    let sent: u64 = 0
+    let open = true
+    let fd = std.os.from_raw(c.fd)
+    while open && sent < c.outbox.len() {
+        match (try std.sys.Net.send_from(fd, c.outbox, sent)) {
+            .Ok(count) => sent += count
+            .Err(e) if e.kind is .WouldBlock => break
+            .Err(e) => open = e.is_interrupted()
+        }
+    }
+    let _ = std.os.into_raw(move fd)
+    c.outbox.consume(sent)
+    open
+}
+
+priv fn Client.hang_up(c: Client) needs { std.sys.Net } {
+    std.sys.Net.close_quiet(std.os.from_raw(c.fd))
+}
+
+priv fn hang_up_all(mut clients: Map<i32, Client>) needs { std.sys.Net } {
+    clients.for_each { _, client => client.hang_up() }
+}

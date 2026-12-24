@@ -4,8 +4,7 @@ priv const TIMEOUT_NS: u64 = 20_000_000_000
 priv const MAX_REPLY_BYTES: u64 = 4_194_304
 
 pub fn socket_path() -> str needs { std.sys.Env } {
-    let config = aether.omarchy.env_or("XDG_CONFIG_HOME", aether.omarchy.in_home(".config"))
-    aether.omarchy.env_or("AETHER_SOCKET", std.path.join(config, "aether/editor.sock"))
+    aether.omarchy.env_or("AETHER_SOCKET", std.path.join(aether.omarchy.config_dir(), "editor.sock"))
 }
 
 pub fn is_running() -> bool needs { std.sys.Env, std.sys.Unix, std.sys.Net } {
@@ -23,7 +22,7 @@ pub fn call(command: str, params: Map<str, std.json.Value>) -> str
     let path = socket_path()
     let reply = exchange(path, "{\"cmd\":${std.json.encode(command)},\"params\":${std.json.encode(params)}}\n") catch {
         std.sys.IoError { .. } => {
-            aether.fail_with("Aether isn't open (nothing is listening at $path). Open it, then run this again.")?
+            aether.fail_with("no editor is open (nothing is listening at $path). Run `aether serve <theme>` in another terminal first.")?
             std.bytes.Bytes.new()
         }
         e => fail e
