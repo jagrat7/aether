@@ -21,6 +21,7 @@ crates/
 └── aether-app/         # Rune GPU frontend + CLI binary (`aether`)
     ├── fixtures/       # Downscaled theme fixtures for offline headless verification scenes
     └── src/            # Studio tokens, Live<Color> bus, WGSL shaders, widgets, views, scenes
+blood/                  # Core and CLI rewrite in Blood, beside the Rust app (see blood/README.md)
 skills/aether/          # Agent skill for driving the `aether` CLI
 assets/apps/            # Multi-color app SVG logos embedded at compile time
 ```
@@ -31,6 +32,7 @@ assets/apps/            # Multi-color app SVG logos embedded at compile time
 - `make dev` — `cargo run -p aether-app`
 - `make test` — `cargo test --workspace && cargo clippy --workspace --all-targets -- -D warnings`
 - `make install` — install binary, icon, and desktop entry
+- `make blood` / `make test-blood` — build `build/bin/aether-blood` and run the Blood tests
 
 ### Headless UI verification
 
