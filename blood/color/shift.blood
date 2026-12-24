@@ -63,6 +63,21 @@ priv fn spread_surfaces(mut colors: aether.Table<str>, spread: f64, locked: aeth
     }
 }
 
+/// Applies one shift to just these keys.
+pub fn shift_keys(
+    base: aether.Table<str>,
+    keys: Vec<str>,
+    shift: Shift,
+    locked: aether.Table<bool>,
+) -> aether.Table<str> {
+    let colors = base.clone()
+    for key in keys {
+        if colors.contains(key) && !locked.is_on(key) { colors.insert(key, shift.apply(colors.text(key))) }
+    }
+    spread_surfaces(mut colors, shift.surface_spread, locked)
+    colors
+}
+
 /// Applies each group's shift in `GROUPS` order, so later groups build on earlier ones.
 pub fn apply_shifts(
     base: aether.Table<str>,

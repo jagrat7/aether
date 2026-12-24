@@ -163,32 +163,3 @@ priv fn slug(name: str) -> str {
     }
     out.trim_matches("-_")
 }
-
-/// Reads the colors of a theme given by name, folder or file. An empty name means the current one.
-pub fn load_colors(name_or_path: str) -> aether.Table<str> needs { std.sys.Env, std.sys.Fs } fails { aether.Failure } {
-    let trimmed = name_or_path.trim()
-    let target = if trimmed.is_empty() { current_theme() } else { move trimmed }
-    let path = if target.starts_with("~/") { in_home(target.strip_prefix("~/") ?? "") } else { target.clone() }
-    let file = if is_dir(path) { std.path.join(path, "colors.toml") }
-        else if is_file(path) { move path }
-        else { installed_colors_file(target)? }
-    let content = std.sys.Fs.read_text(file) catch {
-        std.sys.IoError { .. } => { aether.fail_with("could not read $file")?; "" }
-        std.Malformed { .. } => { aether.fail_with("$file is not text")?; "" }
-    }
-    let written = parse_colors(content)
-    let terminal = terminal_colors(written)
-    editor_colors(terminal, written, mode_of(written, terminal[0]) == "light")
-}
-
-priv fn installed_colors_file(name: str) -> str needs { std.sys.Env, std.sys.Fs } fails { aether.Failure } {
-    let by_name = sources()
-    let wanted = slug(name)
-    for candidate in by_name.keys() {
-        if std.text.ascii_lower_str(candidate) != std.text.ascii_lower_str(name) && candidate != wanted { continue }
-        let folders = by_name.get(candidate) ?? []
-        return first_file(folders, "colors.toml") ?? std.path.join(folders[0], "colors.toml")
-    }
-    aether.fail_with("theme ${std.json.encode(name)} not found")?
-    ""
-}

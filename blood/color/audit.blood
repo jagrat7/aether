@@ -192,3 +192,44 @@ pub fn audit(colors: aether.Table<str>, options: AuditOptions) -> AuditReport {
     report.pass = report.failing_contrast.is_empty() && report.close_pairs.is_empty()
     report
 }
+
+/// Moves unlocked colors that are too close to the background just far enough to read well.
+/// Answers the new colors and the keys that changed.
+pub fn fix_contrast(
+    colors: aether.Table<str>,
+    locked: aether.Table<bool>,
+    options: AuditOptions,
+) -> (aether.Table<str>, Vec<str>) {
+    let limits = options.normalized()
+    let bg = colors.text("background")
+    let out = colors.clone()
+    let changed: Vec<str> = []
+    if !is_hex(bg) { return (move out, move changed) }
+    let light = relative_luminance(bg) >= 0.35
+    for key in checked_keys() {
+        let hex = colors.text(key)
+        let minimum = limits.minimum(key)
+        if locked.is_on(key) || !is_hex(hex) || contrast_ratio(hex, bg) >= minimum { continue }
+        let fixed = readable(hex, bg, minimum, light)
+        if fixed == hex { continue }
+        out.insert(key, move fixed)
+        changed.push(key.clone())
+    }
+    (move out, move changed)
+}
+
+/// The lightness nearest to `hex`'s own that reaches `minimum`, or `hex` when none does.
+priv fn readable(hex: str, bg: str, minimum: f64, light: bool) -> str {
+    let color = Lch.from_hex(hex)
+    let low = if light { 0.0 } else { color.l }
+    let high = if light { color.l } else { 1.0 }
+    let best = hex.clone()
+    for _ in 0..24 {
+        let middle = (low + high) * 0.5
+        let candidate = Lch { l: middle, ..color }.to_hex_in_gamut()
+        let passes = contrast_ratio(candidate, bg) >= minimum
+        if passes { best = move candidate }
+        if passes == light { low = middle } else { high = middle }
+    }
+    best
+}

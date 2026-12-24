@@ -1,0 +1,205 @@
+namespace aether.editor
+
+priv fn checked_colors(colors: aether.Table<str>) -> aether.Table<str> fails { aether.Failure } {
+    let out: aether.Table<str> = aether.Table.new()
+    for key in colors.keys() {
+        let hex = std.text.ascii_lower_str(colors.text(key).trim())
+        if !aether.color.is_hex(hex) {
+            aether.fail_with("invalid hex color for ${std.json.encode(key)}: ${std.json.encode(colors.text(key))}")?
+        }
+        out.insert(key, move hex)
+    }
+    out
+}
+
+priv fn is_mode(mode: str) -> bool { mode == "light" || mode == "dark" }
+
+/// Makes the colors as they look now the ones later shifts start from.
+priv fn Draft.bake(mut d: Draft) {
+    d.base_colors = d.look.colors.clone()
+    d.shifts = aether.Table.new()
+}
+
+priv fn Draft.apply_shifts(mut d: Draft) {
+    d.look.colors = aether.color.apply_shifts(d.base_colors, d.shifts, d.locked_keys)
+}
+
+priv fn Draft.select(mut d: Draft, name: str) fails { aether.Failure } {
+    let .Some(i) = d.variant(name) else {
+        fail aether.Failure { message: "variant ${std.json.encode(name)} not found" }
+    }
+    let chosen = d.variants[i].clone()
+    d.look.colors = chosen.colors.clone()
+    d.bake()
+    if is_mode(chosen.mode) { d.look.mode = chosen.mode.clone() }
+    d.active_variant = chosen.name.clone()
+}
+
+/// Sets colors, the mode, or values only Omarchy reads. An empty native value removes it.
+pub fn Editor.set_colors(mut e: Editor, colors: aether.Table<str>, mode: str, native: aether.Table<str>)
+    needs { Machine } fails { aether.Failure }
+{
+    if !mode.is_empty() && !is_mode(mode) { aether.fail_with("mode must be \"light\" or \"dark\"")? }
+    let checked = checked_colors(colors)?
+    let draft = e.draft.clone()
+    if !mode.is_empty() { draft.look.mode = mode.clone() }
+    if !checked.is_empty() {
+        draft.look.colors.extend(checked)
+        draft.bake()
+        draft.explicit_keys.append_move(checked.keys())
+        draft.explicit_keys.sort()
+        draft.explicit_keys.dedup()
+        draft.active_variant = ""
+    }
+    for key in native.keys() {
+        let value = native.text(key)
+        if value.trim().is_empty() { draft.look.native_colors.remove(key) } else { draft.look.native_colors.insert(key, move value) }
+    }
+    commit(mut e, move draft)?
+}
+
+/// A shift of a whole group, or of just `keys` when there are any.
+pub struct ShiftEdit {
+    group: str = "all"
+    keys: Vec<str> = []
+    shift: aether.color.Shift
+    /// Makes the result the new starting point instead of a live shift.
+    bake: bool = false
+    /// Also moves unlocked colors that end up too close to the background.
+    contrast: Option<aether.color.AuditOptions> = .None
+}
+
+pub fn Editor.shift(mut e: Editor, edit: ShiftEdit) needs { Machine } fails { aether.Failure } {
+    let draft = e.draft.clone()
+    if edit.keys.is_empty() {
+        let name = std.text.ascii_lower_str(edit.group.trim())
+        let .Some(group) = aether.color.Group.parse(name) else {
+            fail aether.Failure { message: "unknown group ${std.json.encode(name)} (expected all, surfaces, text, ui, ansi)" }
+        }
+        if edit.shift.is_zero() { draft.shifts.remove(group.name()) } else { draft.shifts.insert(group.name(), edit.shift.clone()) }
+        draft.apply_shifts()
+    } else {
+        draft.look.colors = aether.color.shift_keys(draft.look.colors, edit.keys, edit.shift, draft.locked_keys)
+    }
+    if edit.contrast is .Some(options) {
+        draft.look.colors = aether.color.fix_contrast(draft.look.colors, draft.locked_keys, options).0
+    }
+    if edit.bake || !edit.keys.is_empty() { draft.bake() }
+    draft.active_variant = ""
+    commit(mut e, move draft)?
+}
+
+/// Drops one group's live shift, or all of them when `group` is empty.
+pub fn Editor.reset_shift(mut e: Editor, group: str) needs { Machine } fails { aether.Failure } {
+    let draft = e.draft.clone()
+    let name = std.text.ascii_lower_str(group.trim())
+    if name.is_empty() { draft.shifts = aether.Table.new() } else { draft.shifts.remove(name) }
+    draft.apply_shifts()
+    commit(mut e, move draft)?
+}
+
+pub fn Editor.set_locked(mut e: Editor, locks: aether.Table<bool>) needs { Machine } fails { aether.Failure } {
+    let draft = e.draft.clone()
+    for key in locks.keys() {
+        if locks.is_on(key) { draft.locked_keys.insert(key, true) } else { draft.locked_keys.remove(key) }
+    }
+    draft.apply_shifts()
+    commit(mut e, move draft)?
+}
+
+/// Adds variants, replacing ones with the same name. Colors they leave out come from the draft.
+pub fn Editor.push_variants(mut e: Editor, move variants: Vec<Variant>, select: str, replace: bool)
+    needs { Machine } fails { aether.Failure }
+{
+    let draft = e.draft.clone()
+    if replace { draft.variants.retain { v => v.name == ORIGINAL } }
+    for variant in move variants {
+        let name = variant.name.trim()
+        if name.is_empty() { aether.fail_with("variant name is required")? }
+        let given = checked_colors(variant.colors) catch {
+            aether.Failure { message } => fail aether.Failure { message: "variant ${std.json.encode(name)} has $message" }
+        }
+        let colors = draft.look.colors.clone()
+        colors.extend(given)
+        let mode = if is_mode(variant.mode) { variant.mode.clone() } else { draft.look.mode.clone() }
+        let full = Variant { name: name.clone(), colors: move colors, mode: move mode, ..variant }
+        match draft.variant(name) {
+            .Some(i) => draft.variants[i] = move full
+            .None => draft.variants.push(move full)
+        }
+    }
+    if !select.is_empty() { draft.select(select)? }
+    commit(mut e, move draft)?
+}
+
+pub fn Editor.select_variant(mut e: Editor, name: str) needs { Machine } fails { aether.Failure } {
+    let draft = e.draft.clone()
+    draft.select(name)?
+    commit(mut e, move draft)?
+}
+
+pub fn Editor.set_wallpaper(mut e: Editor, path: str) needs { Machine } fails { aether.Failure } {
+    commit(mut e, Draft { active_wallpaper: path.clone(), ..e.draft.clone() })?
+    if !e.disk.wallpapers.contains(path) { add_once(mut e.added_wallpapers, path) }
+}
+
+/// Changes the colors one app gets instead of the theme's. An empty color removes that override.
+pub fn Editor.override_app(mut e: Editor, app: str, colors: aether.Table<str>, clear: bool)
+    needs { Machine } fails { aether.Failure }
+{
+    let draft = e.draft.clone()
+    let kept = if clear { aether.Table.new() } else { draft.look.app_overrides.get(app) ?? aether.Table.new() }
+    kept.extend(colors)
+    draft.look.app_overrides.insert(app, move kept)
+    draft.look.app_overrides = aether.omarchy.checked_overrides(draft.look.app_overrides)?
+    if draft.look.app_overrides.contains(app) && e.disk.hand_written_apps.contains(app) {
+        aether.fail_with("this theme ships a hand-written $app file; edit it directly")?
+    }
+    commit(mut e, move draft)?
+}
+
+/// Builds a palette from an image, or from the active wallpaper when `path` is empty, and selects
+/// it as a variant called `name`.
+pub fn Editor.extract(mut e: Editor, path: str, style: str, light: Option<bool>, name: str)
+    needs { Machine } fails { aether.Failure }
+{
+    let image = if path.is_empty() { e.draft.active_wallpaper.clone() } else { path.clone() }
+    if image.is_empty() { aether.fail_with("this theme has no wallpaper; name an image to use")? }
+    let is_light = light ?? (e.draft.look.mode == "light")
+    let label = if name.is_empty() { "Wall · $style" } else { name.clone() }
+    let variant = Variant {
+        name: label.clone(),
+        description: "Extracted from ${std.path.file_name(image) ?? image}",
+        mode: if is_light { "light" } else { "dark" },
+        colors: aether.omarchy.colors_from_image(image, style, is_light)?,
+        source: .Wallpaper,
+    }
+    e.push_variants([move variant], label, false)?
+}
+
+@derive(std.Json)
+pub struct ContrastFix {
+    colors: aether.Table<str>
+    changed: Option<Vec<str>>
+    audit: aether.color.AuditReport
+}
+
+pub fn Editor.fix_contrast(mut e: Editor, options: aether.color.AuditOptions) -> ContrastFix
+    needs { Machine } fails { aether.Failure }
+{
+    let draft = e.draft.clone()
+    let (colors, changed) = aether.color.fix_contrast(draft.look.colors, draft.locked_keys, options)
+    draft.look.colors = colors.clone()
+    draft.bake()
+    if !changed.is_empty() { draft.active_variant = "" }
+    commit(mut e, move draft)?
+    ContrastFix {
+        audit: aether.color.audit(colors, options),
+        colors: move colors,
+        changed: if changed.is_empty() { .None } else { .Some(changed) },
+    }
+}
+
+pub fn Editor.audit(e: Editor, options: aether.color.AuditOptions) -> aether.color.AuditReport {
+    aether.color.audit(e.draft.look.colors, options)
+}

@@ -1,0 +1,212 @@
+namespace aether.omarchy
+
+priv const RECORD: str = "aether-overrides.json"
+
+/// Which app files in a theme's folder Aether wrote, kept beside them so it never replaces one
+/// that somebody wrote or changed by hand.
+@derive(std.Json, Eq)
+priv struct Record {
+    version: u64 = 1
+    apps: aether.Table<aether.Table<str>>
+    @std.Json(rename: "generatedSha256") hashes: aether.Table<str>
+}
+
+priv fn read_record(folder: str) -> Record needs { std.sys.Fs } {
+    let text: Option<str> = try std.sys.Fs.read_text(std.path.join(folder, RECORD))
+    let empty = Record { apps: aether.Table.new(), hashes: aether.Table.new() }
+    match text {
+        .Some(json) => std.json.decode<Record>(json) ?? empty
+        .None => empty
+    }
+}
+
+priv fn Record.owns(r: Record, app: str, path: str) -> bool needs { std.sys.Fs } {
+    let kind: Option<std.sys.FileKind> = try { std.sys.Fs.stat(path)?.kind }
+    if !r.apps.contains(app) || !(kind is .Some(.File)) { return false }
+    let bytes: Option<Vec<u8>> = try std.sys.Fs.read(path)
+    let .Some(file) = bytes else { return false }
+    !r.hashes.contains(app) || r.hashes.text(app) == aether.sha256(file)
+}
+
+priv fn file_of(app: str) -> str fails { aether.Failure } {
+    for known in APPS {
+        if known.0 == app { return known.2.clone() }
+    }
+    aether.fail_with("unknown override app ${std.json.encode(app)}")?
+    ""
+}
+
+/// The apps in this theme's folder whose files Aether didn't write.
+pub fn hand_written_apps(folder: str) -> Vec<str> needs { std.sys.Fs } {
+    let record = read_record(folder)
+    let out: Vec<str> = []
+    for app in APPS {
+        let path = std.path.join(folder, app.2)
+        if (std.sys.Fs.exists(path) ?? false) && !record.owns(app.0, path) { out.push(app.0.clone()) }
+    }
+    out
+}
+
+priv fn read_app_overrides(folder: str) -> aether.Table<aether.Table<str>> needs { std.sys.Fs } {
+    let record = read_record(folder)
+    let hand_written = hand_written_apps(folder)
+    let out: aether.Table<aether.Table<str>> = aether.Table.new()
+    for app in record.apps.keys() {
+        if hand_written.contains(app) || (try file_of(app)) is .Err(_) { continue }
+        let colors = record.apps.get(app) ?? aether.Table.new()
+        let kept: aether.Table<str> = aether.Table.new()
+        for key in colors.keys() {
+            let hex = std.text.ascii_lower_str(colors.text(key).trim())
+            if aether.color.is_hex(hex) { kept.insert(key, move hex) }
+        }
+        if !kept.is_empty() { out.insert(app, move kept) }
+    }
+    out
+}
+
+/// `overrides` tidied up, without empty values and apps. Fails on an app or color Aether can't use.
+pub fn checked_overrides(overrides: aether.Table<aether.Table<str>>) -> aether.Table<aether.Table<str>>
+    fails { aether.Failure }
+{
+    let out: aether.Table<aether.Table<str>> = aether.Table.new()
+    for app in overrides.keys() {
+        let _ = file_of(app)?
+        let colors = overrides.get(app) ?? aether.Table.new()
+        let kept: aether.Table<str> = aether.Table.new()
+        for key in colors.keys() {
+            let hex = std.text.ascii_lower_str(colors.text(key).trim())
+            if hex.is_empty() { continue }
+            if !aether.color.is_hex(hex) {
+                aether.fail_with("$app override ${std.json.encode(key)} is not a hex color: ${std.json.encode(hex)}")?
+            }
+            kept.insert(key, move hex)
+        }
+        if !kept.is_empty() { out.insert(app, move kept) }
+    }
+    out
+}
+
+/// Every value a template may name. Omarchy works these out itself when its own tool is installed.
+priv fn template_values(look: Look, overrides: aether.Table<str>) -> aether.Table<str>
+    needs { std.sys.Env, std.sys.Fs, std.sys.Process } fails { aether.Failure }
+{
+    let values = look.native_colors.clone()
+    values.extend(look.colors)
+    values.extend(overrides)
+    if std.sys.which("omarchy-theme-color", .BinaryOnly) is .Some(tool) {
+        let resolved = resolve_with(tool, look.mode, values)?
+        if !resolved.is_empty() { return resolved }
+    }
+    for alias in ALIASES {
+        if values.contains(alias.1) { values.insert(alias.0, values.text(alias.1)) }
+    }
+    values.insert("mode", look.mode.clone())
+    values.insert("theme_type", look.mode.clone())
+    values
+}
+
+priv fn resolve_with(tool: str, mode: str, values: aether.Table<str>) -> aether.Table<str>
+    needs { std.sys.Env, std.sys.Fs, std.sys.Process } fails { aether.Failure }
+{
+    let lines = "mode = ${std.json.encode(mode)}\n"
+    for key in values.keys() {
+        if is_key_name(key) { lines.push("$key = ${std.json.encode(values.text(key))}\n") }
+    }
+    let out: aether.Table<str> = aether.Table.new()
+    try {
+        let file = std.fs_ops.TempFile.create("aether-colors-")?
+        defer std.fs_ops.TempFile.remove(move file)
+        file.write_all(lines)?
+        let command = std.sys.command(tool)
+        for argument in ["--file", file.path(), "--all"] { std.sys.arg(mut command, argument) }
+        let answer = std.sys.Process.run_status(command)?
+        if !(answer.status is .Code(0)) { return out }
+        for line in answer.stdout.lines() {
+            if (try line.split_once("\t")).ok() is .Some(pair) { out.insert(pair.before, pair.after.clone()) }
+        }
+    } catch {
+        std.sys.IoError { kind, .. } => aether.fail_with("could not run omarchy-theme-color: ${kind.message()}")?
+    }
+    out
+}
+
+priv fn app_file(app: str, look: Look) -> str
+    needs { std.sys.Env, std.sys.Fs, std.sys.Process } fails { aether.Failure }
+{
+    let file = file_of(app)?
+    let .Some(template) = read_template(file) else {
+        aether.fail_with("no Omarchy template for $file")?
+        return ""
+    }
+    render_template(template, template_values(look, look.app_overrides.get(app) ?? aether.Table.new())?)
+}
+
+/// The files `look`'s app overrides put into a theme's folder, ready to write.
+pub struct AppFiles {
+    priv folder: str
+    priv record: Record
+    priv new_record: Record
+    priv texts: aether.Table<str>
+}
+
+/// Renders every app file before anything is written, so a failure here changes nothing.
+pub fn AppFiles.render(folder: str, look: Look) -> AppFiles
+    needs { std.sys.Env, std.sys.Fs, std.sys.Process } fails { aether.Failure }
+{
+    let record = read_record(folder)
+    let texts: aether.Table<str> = aether.Table.new()
+    let hashes: aether.Table<str> = aether.Table.new()
+    for app in look.app_overrides.keys() {
+        let file = file_of(app)?
+        let path = std.path.join(folder, file)
+        if (std.sys.Fs.exists(path) ?? false) && !record.owns(app, path) {
+            let theme = std.path.file_name(folder) ?? ""
+            aether.fail_with("$theme already ships a hand-written $file; Aether will not replace it")?
+        }
+        let text = app_file(app, look)?
+        hashes.insert(app, aether.sha256(text))
+        texts.insert(app, move text)
+    }
+    AppFiles {
+        folder: folder.clone(),
+        record: move record,
+        new_record: Record { apps: look.app_overrides.clone(), hashes: move hashes },
+        texts: move texts,
+    }
+}
+
+/// Writes the files and drops the ones whose overrides are gone. Puts everything back on failure.
+pub fn AppFiles.write(files: AppFiles) needs { std.sys.Fs } fails { aether.Failure } {
+    let changed: Vec<(str, Option<str>)> = []
+    try { files.write_each(mut changed)? } catch {
+        aether.Failure { message } => {
+            for change in changed {
+                let _ = match change.1 {
+                    .Some(text) => try aether.write_file(change.0, text, 0o644)
+                    .None => try aether.remove_file(change.0)
+                }
+            }
+            aether.fail_with(message)?
+        }
+    }
+}
+
+priv fn AppFiles.write_each(files: AppFiles, mut changed: Vec<(str, Option<str>)>)
+    needs { std.sys.Fs } fails { aether.Failure }
+{
+    for app in files.texts.keys() {
+        let path = std.path.join(files.folder, file_of(app)?)
+        changed.push((path.clone(), aether.read_file(path)?))
+        aether.write_file(path, files.texts.text(app), 0o644)?
+    }
+    for app in files.record.apps.keys() {
+        let .Some(file) = (try file_of(app)).ok() else { continue }
+        let path = std.path.join(files.folder, file)
+        if files.texts.contains(app) || !files.record.owns(app, path) { continue }
+        changed.push((path.clone(), aether.read_file(path)?))
+        aether.remove_file(path)?
+    }
+    let path = std.path.join(files.folder, RECORD)
+    if files.texts.is_empty() { aether.remove_file(path)? }
+        else { aether.write_file(path, "${std.json.encode_pretty(files.new_record)}\n", 0o644)? }
+}

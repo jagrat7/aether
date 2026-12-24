@@ -1,6 +1,6 @@
 namespace aether.cli
 
-bundle Desktop = { std.sys.Env, std.sys.Fs, std.sys.Stdio, std.sys.Unix, std.sys.Net, std.sys.Poll }
+priv bundle Desktop = { aether.editor.Serving }
 
 pub fn run(arguments: Vec<str>) -> str needs { Desktop } fails { aether.Failure } {
     if arguments.is_empty() || arguments[0] == "--help" || arguments[0] == "-h" { return usage() }
@@ -13,6 +13,10 @@ pub fn run(arguments: Vec<str>) -> str needs { Desktop } fails { aether.Failure 
         if token == "--json" { json = true } else { a.tokens.push(move token) }
     }
     match command {
+        "serve" => {
+            aether.editor.serve(next(mut a) ?? aether.editor.last_theme())?
+            ""
+        }
         "themes" | "list-themes" => themes(mut a, json)?
         "launch" | "launch-editor" => launch(mut a, json)?
         "open" | "open-theme" => named("open_theme", "theme", "usage: aether open <theme|path>", mut a, json)?
@@ -20,6 +24,7 @@ pub fn run(arguments: Vec<str>) -> str needs { Desktop } fails { aether.Failure 
         "set" | "set-colors" => set(mut a, json)?
         "shift" | "shift-colors" => shift(mut a, json)?
         "reset" | "reset-shifts" => reset(mut a, json)?
+        "undo" | "redo" => print_snapshot(aether.editor.call(command, Map.new())?, json)?
         "variants" => print_variants(state()?, json)?
         "variant" => variant(mut a, json)?
         "select-variant" => named("select_variant", "name", "usage: aether select-variant <name>", mut a, json)?
@@ -301,7 +306,7 @@ priv fn audit(mut a: Args, json: bool) -> str needs { Desktop } fails { aether.F
         }
     }
     if !fix && !theme.is_empty() {
-        let report = aether.color.audit(aether.omarchy.load_colors(theme)?, options)
+        let report = aether.color.audit(aether.omarchy.load_theme(theme)?.look.colors, options)
         return if json { std.json.encode_pretty(report) } else { print_audit(report) }
     }
     let params: Map<str, std.json.Value> = Map.new()
@@ -368,7 +373,7 @@ priv fn extract(mut a: Args, json: bool) -> str needs { Desktop } fails { aether
     }
     if headless {
         if path.is_empty() { aether.fail_with("--headless extract requires an image path")? }
-        let colors = theme_from_image(path, if mode.is_empty() { "normal" } else { mode.clone() }, light ?? false)?
+        let colors = aether.omarchy.colors_from_image(path, if mode.is_empty() { "normal" } else { mode.clone() }, light ?? false)?
         if json { return std.json.encode_pretty(colors) }
         return std.text.join(["$key = ${colors.text(key)}" for key in colors.keys()], "\n")
     }
@@ -378,17 +383,6 @@ priv fn extract(mut a: Args, json: bool) -> str needs { Desktop } fails { aether
     if light is .Some(on) { params.insert("light", bool_value(on)) }
     if !name.is_empty() { params.insert("name", text_value(name)) }
     print_snapshot(aether.editor.call("extract_from_wallpaper", params)?, json)?
-}
-
-priv fn theme_from_image(path: str, mode_name: str, light: bool) -> aether.Table<str>
-    needs { std.sys.Fs } fails { aether.Failure }
-{
-    let .Some(mode) = aether.extract.Mode.parse(mode_name) else {
-        aether.fail_with("unknown extraction mode ${std.json.encode(mode_name)}")?
-        return aether.Table.new()
-    }
-    let colors = aether.extract.Colors.from_samples(aether.extract.load(path)?)?
-    aether.omarchy.editor_colors(colors.palette(mode, light), aether.Table.new(), light)
 }
 
 priv fn save(mut a: Args, json: bool) -> str needs { Desktop } fails { aether.Failure } {

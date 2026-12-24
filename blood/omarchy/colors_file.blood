@@ -97,3 +97,40 @@ pub fn mode_of(values: aether.Table<str>, background: str) -> str {
     if flag == "false" || flag == "0" || flag == "no" { return "dark" }
     if aether.color.is_hex(background) && aether.color.relative_luminance(background) >= 0.35 { "light" } else { "dark" }
 }
+
+priv fn is_reserved(key: str) -> bool {
+    if is_color_key(canonical_key(key)) { return true }
+    for other in ["mode", "theme_type", "light_mode", "black", "white", "bright_black", "bright_white"] {
+        if key == other { return true }
+    }
+    for slot in 0..16 {
+        if key == "color$slot" { return true }
+    }
+    false
+}
+
+priv fn is_color_key(key: str) -> bool {
+    for other in aether.color.KEYS {
+        if key == other { return true }
+    }
+    false
+}
+
+/// The colors the file spells out, by their usual names.
+pub fn written_colors(values: aether.Table<str>) -> Vec<str> {
+    let found: aether.Table<bool> = aether.Table.new()
+    for key in values.keys() {
+        let name = canonical_key(key)
+        if is_color_key(name) && aether.color.is_hex(values.text(key)) { found.insert(name, true) }
+    }
+    found.keys()
+}
+
+/// Values only Omarchy reads, such as border gradients. Aether keeps them as they are.
+pub fn native_colors(values: aether.Table<str>) -> aether.Table<str> {
+    let out: aether.Table<str> = aether.Table.new()
+    for key in values.keys() {
+        if !is_reserved(key) { out.insert(key, values.text(key)) }
+    }
+    out
+}

@@ -1,0 +1,97 @@
+namespace aether.omarchy
+
+/// One theme as it is on disk.
+@derive(Eq)
+pub struct Theme {
+    name: str
+    dir: str
+    colors_path: str
+    /// Changes whenever `colors.toml` does.
+    sha256: str
+    look: Look
+    written_colors: Vec<str>
+    wallpapers: Vec<str>
+    active_wallpaper: str
+    is_omarchy_theme: bool
+    is_writable: bool
+    hand_written_apps: Vec<str>
+}
+
+/// Where a theme's files are, before any of them is read.
+priv struct Place {
+    name: str
+    dir: str
+    colors_path: str
+    wallpapers: Vec<str>
+    is_omarchy_theme: bool
+}
+
+/// Reads a theme given by name, folder or file. An empty name means the current one.
+pub fn load_theme(name_or_path: str) -> Theme needs { std.sys.Env, std.sys.Fs } fails { aether.Failure } {
+    let trimmed = name_or_path.trim()
+    let place = find_theme(if trimmed.is_empty() { current_theme() } else { move trimmed })?
+    let .Some(content) = aether.read_file(place.colors_path)? else {
+        fail aether.Failure { message: "${place.name} has no colors.toml" }
+    }
+    let values = parse_colors(content)
+    let look = Look.from_values(values)
+    look.app_overrides = read_app_overrides(place.dir)
+    let background = std.path.file_name(real_path(in_home(".local/state/omarchy/current/background"))) ?? ""
+    let active = place.wallpapers.find_index { path => (std.path.file_name(path) ?? "") == background }
+    Theme {
+        sha256: aether.sha256(content),
+        look: move look,
+        written_colors: written_colors(values),
+        active_wallpaper: place.wallpapers.get_cloned(active ?? 0) ?? "",
+        is_writable: is_writable(place.dir),
+        hand_written_apps: hand_written_apps(place.dir),
+        name: place.name.clone(),
+        dir: place.dir.clone(),
+        colors_path: place.colors_path.clone(),
+        wallpapers: place.wallpapers.clone(),
+        is_omarchy_theme: place.is_omarchy_theme,
+    }
+}
+
+priv fn find_theme(target: str) -> Place needs { std.sys.Env, std.sys.Fs } fails { aether.Failure } {
+    let path = if target.starts_with("~/") { in_home(target.strip_prefix("~/") ?? "") } else { target.clone() }
+    if is_dir(path) { return theme_at(std.path.join(path, "colors.toml")) }
+    if is_file(path) { return theme_at(path) }
+    let installed = sources()
+    let wanted = slug(target)
+    for name in installed.keys() {
+        if std.text.ascii_lower_str(name) != std.text.ascii_lower_str(target) && name != wanted { continue }
+        let folders = installed.get(name) ?? []
+        let dir = real_path(folders[0])
+        let own = std.path.join(dir, "colors.toml")
+        return Place {
+            colors_path: if is_file(own) { move own } else { first_file(folders, "colors.toml") ?? own },
+            wallpapers: wallpapers(name, folders),
+            name: name.clone(),
+            dir: move dir,
+            is_omarchy_theme: true,
+        }
+    }
+    fail aether.Failure { message: "theme ${std.json.encode(target)} not found" }
+}
+
+/// The theme whose colors are in `file`, installed or not.
+priv fn theme_at(file: str) -> Place needs { std.sys.Env, std.sys.Fs } {
+    let dir = real_path(std.path.parent(file) ?? ".")
+    let colors_path = std.path.join(dir, std.path.file_name(file) ?? "")
+    let installed = sources()
+    for name in installed.keys() {
+        let folders = installed.get(name) ?? []
+        if real_path(folders[0]) != dir { continue }
+        return Place { wallpapers: wallpapers(name, folders), name: name.clone(), dir: move dir, colors_path: move colors_path, is_omarchy_theme: true }
+    }
+    let found: aether.Table<str> = aether.Table.new()
+    add_wallpapers(mut found, std.path.join(dir, "backgrounds"))
+    Place {
+        name: std.path.file_name(dir) ?? "",
+        wallpapers: [found.text(name) for name in found.keys()],
+        dir: move dir,
+        colors_path: move colors_path,
+        is_omarchy_theme: false,
+    }
+}

@@ -1,0 +1,103 @@
+namespace aether.omarchy
+
+priv fn is_key_name(key: str) -> bool {
+    for i in 0..key.len() {
+        let c = key.byte(i)
+        if !std.text.is_ascii_alnum(c) && c != '_' && c != '-' { return false }
+    }
+    !key.is_empty()
+}
+
+priv fn with_value(line: str, value: str) -> str fails { NotFound } {
+    let equals = line.find("=")? + 1
+    let start = std.text.skip_bytes(line, equals, { c => c == ' ' || c == '\t' })
+    let rest = line[start..line.len()]
+    let old = rest[0..comment_start(rest)].trim_end()
+    let quoted = old.len() >= 2 && old.starts_with("'") && old.ends_with("'")
+    let current = if quoted { old[1..old.len() - 1].clone() } else { std.json.decode<str>(old) ?? old.clone() }
+    if current == value { return line.clone() }
+    let can_quote = !value.contains("'") && !value.contains("\n") && !value.contains("\r")
+    let text = if old.starts_with("'") && can_quote { "'$value'" } else { std.json.encode(value) }
+    "${line[0..start]}$text${rest[old.len()..rest.len()]}"
+}
+
+/// `original` with the values of `look` put in. Order, spacing and comments stay as they were, and
+/// colors the file doesn't have yet are added at the end when `keys` names them.
+priv fn with_look(original: str, look: Look, keys: Vec<str>) -> str {
+    let wanted: aether.Table<str> = aether.Table.new()
+    let added: Vec<str> = ["mode"]
+    wanted.insert("mode", look.mode.clone())
+    for key in aether.color.KEYS {
+        let hex = std.text.ascii_lower_str(look.colors.text(key).trim())
+        if !aether.color.is_hex(hex) { continue }
+        wanted.insert(key, move hex)
+        if keys.contains(key) { added.push(key.clone()) }
+    }
+    for key in look.native_colors.keys() {
+        let value = look.native_colors.text(key)
+        if !is_key_name(key) || is_reserved(key) || value.trim().is_empty() { continue }
+        wanted.insert(key, move value)
+        added.push(key.clone())
+    }
+
+    let lines: Vec<str> = []
+    for line in original.split("\n") {
+        let equals = (try line.find("=")).ok() ?? 0
+        let name = canonical_key(line[0..equals].trim())
+        if line.trim().starts_with("#") || !wanted.contains(name) {
+            lines.push(line.clone())
+            continue
+        }
+        lines.push(with_value(line, wanted.text(name)) ?? line.clone())
+        added.retain { key => key != name }
+    }
+    let out = std.text.join(lines, "\n")
+    if added.is_empty() { return out }
+    let newline = if original.contains("\r\n") { "\r\n" } else { "\n" }
+    if !out.is_empty() && !out.ends_with("\n") { out.push(newline) }
+    let last = if lines.len() > 1 && lines[lines.len() - 1].is_empty() { lines.len() - 2 } else { lines.len() - 1 }
+    if !lines[last].trim().is_empty() { out.push(newline) }
+    for key in added { out.push("$key = ${std.json.encode(wanted.text(key))}$newline") }
+    out
+}
+
+priv fn colors_text(original: str, look: Look, keys: Vec<str>) -> str {
+    let text = with_look(original, look, keys)
+    let read_back = Look.from_values(parse_colors(text)).colors
+    let more = keys.clone()
+    for key in look.colors.keys() {
+        if read_back.text(key) != std.text.ascii_lower_str(look.colors.text(key).trim()) { more.push(key.clone()) }
+    }
+    if more.len() == keys.len() { text } else { with_look(original, look, more) }
+}
+
+/// Saves `look` into the `colors.toml` at `path`, changing only the values that differ. `keys` are
+/// the colors to spell out even if they could be worked out from the others. Answers where the old
+/// file was copied to when `backup` asks for that.
+pub fn save_colors(path: str, look: Look, keys: Vec<str>, backup: bool) -> Option<str>
+    needs { std.sys.Env, std.sys.Fs, std.sys.Clock } fails { aether.Failure }
+{
+    let file = real_path(path)
+    let folder = std.path.parent(file) ?? "."
+    if !is_writable(folder) { aether.fail_with("refusing to write to stock Omarchy theme $file")? }
+    let original = aether.read_file(file)?
+    let old = original.clone() ?? ""
+    let copy: Option<str> = if backup && !old.is_empty() { .Some(backup_path(folder)) } else { .None }
+    if copy is .Some(to) { aether.write_file(to, old, 0o644)? }
+    let text = colors_text(old, look, keys)
+    if original is .None || text != old { aether.write_file(file, text, 0o644)? }
+    copy
+}
+
+priv fn two_digits(n: u64) -> str { if n < 10 { "0$n" } else { "$n" } }
+
+priv fn backup_path(folder: str) -> str needs { std.sys.Fs, std.sys.Clock } {
+    let now = std.sys.Clock.wall()
+    let seconds = now.ns / 1_000_000_000 + (std.sys.Clock.zone_offset(now) ?? 0)
+    let day = std.time.civil_from_days(seconds / 86_400)
+    let time = (seconds % 86_400).to_u64()
+    let date = "${day.year}${two_digits(day.month.to_u64())}${two_digits(day.day.to_u64())}"
+    let clock = "${two_digits(time / 3600)}${two_digits(time / 60 % 60)}${two_digits(time % 60)}"
+    let path = std.path.join(folder, "archive/palettes/colors-$date-$clock")
+    if std.sys.Fs.exists("$path.toml") ?? false { "$path-${now.ns % 1_000_000_000}.toml" } else { "$path.toml" }
+}

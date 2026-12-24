@@ -1,0 +1,153 @@
+namespace aether.editor
+
+@derive(std.Json)
+priv struct ThemeParams { theme: str = "" }
+
+@derive(std.Json)
+priv struct ColorParams { colors: aether.Table<str> = aether.Table.new(), mode: str = "", native_colors: aether.Table<str> = aether.Table.new() }
+
+@derive(std.Json)
+priv struct ShiftParams {
+    group: str = "all"
+    keys: Vec<str> = []
+    lightness: f64 = 0.0
+    chroma_scale: f64 = 0.0
+    chroma_shift: f64 = 0.0
+    shift_a: f64 = 0.0
+    shift_b: f64 = 0.0
+    hue_shift: f64 = 0.0
+    toward_hex: str = ""
+    toward_amount: f64 = 0.0
+    surface_spread: f64 = 0.0
+    bake: bool = false
+    enforce_contrast: bool = false
+    min_fg_contrast: f64 = 0.0
+    min_ansi_contrast: f64 = 0.0
+}
+
+@derive(std.Json)
+priv struct ResetParams { group: str = "", reload_from_disk: bool = false }
+
+@derive(std.Json)
+priv struct VariantParams { variants: Vec<Variant> = [], select: str = "", replace: bool = false }
+
+@derive(std.Json)
+priv struct NameParams { name: str = "" }
+
+@derive(std.Json)
+priv struct LockParams { locks: aether.Table<bool> = aether.Table.new() }
+
+@derive(std.Json)
+priv struct PathParams { path: str = "" }
+
+@derive(std.Json)
+priv struct AppParams { app: str = "", colors: aether.Table<str> = aether.Table.new(), clear: bool = false }
+
+@derive(std.Json)
+priv struct ExtractParams { path: str = "", mode: str = "normal", light: Option<bool> = .None, name: str = "" }
+
+@derive(std.Json)
+priv struct AuditParams { @std.Json(flatten: true) options: aether.color.AuditOptions, fix: bool = false }
+
+@derive(std.Json)
+priv struct PreviewParams { revert: bool = false }
+
+/// Runs one request, `{"cmd": .., "params": ..}`, and answers with a line of JSON.
+pub fn answer(mut e: Editor, request: [u8]) -> str needs { Machine } {
+    try {
+        let root = std.json.Cursor.new(request)
+        let command = root.field("cmd")?.as_str()?
+        let given = match root.get_field("params")? {
+            .Some(params) => std.text.from_utf8_lossy(params.raw()?)
+            .None => "null"
+        }
+        "{\"ok\":true,\"data\":${run(mut e, command, if given == "null" { "{}" } else { move given })?}}"
+    } catch {
+        aether.Failure { message } => refusal(message)
+        bad => refusal("invalid JSON: ${std.json.Bad.format(bad)}")
+    }
+}
+
+priv fn refusal(message: str) -> str { "{\"ok\":false,\"error\":${std.json.encode(message)}}" }
+
+priv fn run(mut e: Editor, command: str, params: str) -> str
+    needs { Machine } fails { aether.Failure, std.json.Bad }
+{
+    match command {
+        "get_state" | "status" => {}
+        "open_theme" => {
+            let p: ThemeParams = std.json.decode(params)?
+            e = Editor.open(p.theme)?
+        }
+        "set_colors" => {
+            let p: ColorParams = std.json.decode(params)?
+            e.set_colors(p.colors, p.mode, p.native_colors)?
+        }
+        "shift_colors" => e.shift(shift_edit(std.json.decode(params)?))?
+        "reset_shifts" => {
+            let p: ResetParams = std.json.decode(params)?
+            if p.reload_from_disk { e.reload()? } else { e.reset_shift(p.group)? }
+        }
+        "push_variants" => {
+            let p: VariantParams = std.json.decode(params)?
+            e.push_variants(p.variants.clone(), p.select, p.replace)?
+        }
+        "select_variant" => {
+            let p: NameParams = std.json.decode(params)?
+            e.select_variant(p.name)?
+        }
+        "set_locked" => {
+            let p: LockParams = std.json.decode(params)?
+            e.set_locked(p.locks)?
+        }
+        "set_wallpaper" => {
+            let p: PathParams = std.json.decode(params)?
+            e.set_wallpaper(p.path)?
+        }
+        "set_app_overrides" => {
+            let p: AppParams = std.json.decode(params)?
+            e.override_app(p.app, p.colors, p.clear)?
+        }
+        "extract_from_wallpaper" => {
+            let p: ExtractParams = std.json.decode(params)?
+            e.extract(p.path, p.mode, p.light, p.name)?
+        }
+        "undo" => e.undo()?
+        "redo" => e.redo()?
+        "audit_palette" => {
+            let p: AuditParams = std.json.decode(params)?
+            return if p.fix { std.json.encode(e.fix_contrast(p.options)?) } else { std.json.encode(e.audit(p.options)) }
+        }
+        "save_theme" => return std.json.encode(e.save(std.json.decode(params)?)?)
+        "apply_preview" => {
+            let p: PreviewParams = std.json.decode(params)?
+            if p.revert { aether.omarchy.stop_preview()? } else { e.start_preview()? }
+            return if p.revert { "{\"reverted\":true}" } else { "{\"applied\":true}" }
+        }
+        "list_themes" => return std.json.encode(aether.omarchy.themes())
+        "ping" => return "{\"pong\":true}"
+        _ => aether.fail_with("unknown command: $command")?
+    }
+    std.json.encode(e.snapshot())
+}
+
+priv fn shift_edit(p: ShiftParams) -> ShiftEdit {
+    let contrast = aether.color.AuditOptions { min_fg_contrast: p.min_fg_contrast, min_ansi_contrast: p.min_ansi_contrast }
+    ShiftEdit {
+        group: p.group.clone(),
+        keys: p.keys.clone(),
+        shift: aether.color.Shift {
+            lightness: p.lightness,
+            chroma_scale: p.chroma_scale,
+            chroma_shift: p.chroma_shift,
+            shift_a: p.shift_a,
+            shift_b: p.shift_b,
+            hue_shift: p.hue_shift,
+            toward_hex: p.toward_hex.clone(),
+            toward_amount: p.toward_amount,
+            surface_spread: p.surface_spread,
+        },
+        bake: p.bake,
+        contrast: if p.enforce_contrast { .Some(contrast) } else { .None },
+    }
+}

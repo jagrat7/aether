@@ -2,7 +2,8 @@ namespace aether.cli
 
 test "themes and audit read installed themes" {
     provide {
-        std.sys.MemFs, std.sys.Env.Test, std.sys.Stdio.Null, std.sys.Unix.Live, std.sys.Net.Live, std.sys.Poll.Live
+        std.sys.MemFs, std.sys.Env.Test, std.sys.Stdio.Null, std.sys.Clock.Fixed, std.sys.Process.Test,
+        std.sys.Unix.Live, std.sys.Net.Live, std.sys.Poll.Live, std.sys.Signals.Live
     } {
         std.sys.Env.Test.set("HOME", "/home/ana")
         std.sys.Env.Test.set("OMARCHY_PATH", "/omarchy")

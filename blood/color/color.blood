@@ -45,6 +45,13 @@ pub fn Group.name(g: Group) -> str {
     }
 }
 
+pub fn Group.parse(name: str) -> Option<Group> {
+    for group in GROUPS {
+        if group.name() == name { return .Some(group) }
+    }
+    .None
+}
+
 /// The half-open range of `KEYS` this group covers.
 pub fn Group.span(g: Group) -> (u64, u64) {
     match g {

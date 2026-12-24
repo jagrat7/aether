@@ -21,7 +21,7 @@ crates/
 └── aether-app/         # Rune GPU frontend + CLI binary (`aether`)
     ├── fixtures/       # Downscaled theme fixtures for offline headless verification scenes
     └── src/            # Studio tokens, Live<Color> bus, WGSL shaders, widgets, views, scenes
-blood/                  # Core and CLI rewrite in Blood, beside the Rust app (see blood/README.md)
+blood/                  # Core, editor and CLI rewrite in Blood, beside the Rust app (see blood/README.md)
 skills/aether/          # Agent skill for driving the `aether` CLI
 assets/apps/            # Multi-color app SVG logos embedded at compile time
 ```

@@ -1,0 +1,23 @@
+namespace aether.omarchy
+
+/// How a theme looks: everything Aether edits and saves into a theme's folder.
+@derive(std.Json, Eq)
+@std.Json(rename_all: "camelCase")
+pub struct Look {
+    mode: str
+    colors: aether.Table<str>
+    native_colors: aether.Table<str>
+    app_overrides: aether.Table<aether.Table<str>>
+}
+
+/// The colors and mode a `colors.toml` with these `values` gives.
+pub fn Look.from_values(values: aether.Table<str>) -> Look {
+    let terminal = terminal_colors(values)
+    let mode = mode_of(values, terminal[0])
+    Look {
+        colors: editor_colors(terminal, values, mode == "light"),
+        mode: move mode,
+        native_colors: native_colors(values),
+        app_overrides: aether.Table.new(),
+    }
+}

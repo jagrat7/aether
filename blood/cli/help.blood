@@ -9,12 +9,14 @@ priv fn usage() -> str {
 
     Commands (all support --json):
     themes [--own]                    List installed Omarchy themes
-    launch [theme]                    Read the open studio's state, or open a theme in it
+    serve [theme|path]                Open an editor for the commands below to work on
+    launch [theme]                    Read the open editor's state, or open a theme in it
     open <theme|path>                 Open a theme in the live editor
     status                            Read live editor state, shifts, variants, and audit
     set <key=hex>... [--mode m]       Set semantic colors, mode, or --native key=val
     shift [options]                   Shift a color group or --keys in OKLab/OKLCH
     reset [--group g] [--reload]      Reset shifts or reload colors.toml from disk
+    undo / redo                       Step back or forward through the edits
     variants                          List variants in the live editor
     variant select <name>             Switch to a named variant
     variant pin <name> [--desc d]     Pin the current palette as a variant
@@ -35,6 +37,14 @@ priv fn usage() -> str {
 priv fn command_help(command: str) -> str {
     let text = match command {
         "themes" | "list-themes" => "Usage: aether themes [--own] [--json]"
+        "serve" => """
+        Usage: aether serve [theme|path]
+
+        Opens an editor without a window, and keeps it open until Ctrl+C. Run the other
+        commands from another terminal. Without a theme it opens the last one you edited.
+        Unsaved work is kept and comes back the next time.
+        """
+        "undo" | "redo" => "Usage: aether undo [--json]\n       aether redo [--json]"
         "launch" | "launch-editor" => "Usage: aether launch [theme|path] [--json]"
         "open" | "open-theme" => "Usage: aether open <theme|path> [--json]"
         "status" | "state" | "get-state" => "Usage: aether status [--json]"
