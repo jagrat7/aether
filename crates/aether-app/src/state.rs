@@ -202,6 +202,8 @@ pub struct Ui {
     pub stage_app: Option<&'static str>,
     /// With an app on stage, the deck shows and edits that app's own colors instead of the theme's.
     pub app_only: bool,
+    /// The stage desktop's windows, workspaces, menu and lock screen.
+    pub desk: crate::desk::Desk,
     pub live: bool,
     pub live_due: Option<f64>,
     pub tally_at: f64,
@@ -240,6 +242,7 @@ impl Default for Ui {
             open: None,
             stage_app: None,
             app_only: false,
+            desk: crate::desk::Desk::default(),
             live: false,
             live_due: None,
             tally_at: -10.0,

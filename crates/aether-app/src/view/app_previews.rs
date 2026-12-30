@@ -138,9 +138,10 @@ fn vscode(v: &V, [w, h]: [f32; 2]) -> El {
     surface(v, "background").w_full().h_full().child(col().w_full().h_full().child(panes).child(divider(v, false)).child(status))
 }
 
-fn chromium(v: &V, [w, h]: [f32; 2]) -> El {
-    let m = mock(h);
-    let ui = Mock { font: rune::TextStyle::new(m.cell / 0.6, 500.0).lh(m.line), ..m };
+/// Chromium in Omarchy's GTK frame: tabs and toolbar from `chromium.theme`'s background, the page
+/// itself white as the web draws it.
+pub fn chromium(v: &V, m: &Mock, [w, _]: [f32; 2]) -> El {
+    let ui = Mock { font: rune::TextStyle::new(m.cell / 0.6, 500.0).lh(m.line), ..*m };
     let frame = app_hex(v, "background");
     let fg = app_hex(v, "foreground");
     let tab_bg = color(&mix_hex(&frame, &fg, 0.10));
@@ -183,8 +184,8 @@ fn chromium(v: &V, [w, h]: [f32; 2]) -> El {
         .grow(1.0)
         .min_h(0.0)
         .fill(page_bg)
-        .padding(28.0)
-        .gap(12.0)
+        .padding((m.line * 2.0).min(28.0))
+        .gap((m.line * 0.8).min(12.0))
         .child(line(0.35, Color { r: 0.25, g: 0.25, b: 0.28, a: 1.0 }).h(m.line))
         .child(line(0.6, grey))
         .child(line(0.55, grey))
@@ -202,7 +203,7 @@ pub fn view(v: &V, id: &'static str, size: [f32; 2]) -> El {
         "btop" => btop(v, &m, size),
         "neovim" => neovim(v, APP_CODE_ROWS, APP_CURSOR_ROW, &m, h),
         "vscode" => vscode(v, size),
-        "chromium" => chromium(v, size),
+        "chromium" => chromium(v, &m, size),
         _ => terminal(v, id, size),
     };
     el().key(format!("stage/app/{id}")).size(w, h).clip_rounded(0.0).child(body)
