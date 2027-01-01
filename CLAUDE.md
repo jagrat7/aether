@@ -22,6 +22,7 @@ crates/
     ├── fixtures/       # Downscaled theme fixtures for offline headless verification scenes
     └── src/            # Studio tokens, Live<Color> bus, WGSL shaders, widgets, views, scenes
 skills/aether/          # Agent skill for driving the `aether` CLI
+site/                   # Astro 7 landing page (content collections for themes + tour, scoped CSS per component)
 assets/apps/            # Multi-color app SVG logos embedded at compile time
 ```
 
@@ -31,6 +32,7 @@ assets/apps/            # Multi-color app SVG logos embedded at compile time
 - `make dev` — `cargo run -p aether-app`
 - `make test` — `cargo test --workspace && cargo clippy --workspace --all-targets -- -D warnings`
 - `make install` — install binary, icon, and desktop entry
+- `cd site && npm run dev` / `npm run build` / `npm run check` — landing page (static output in `site/dist/`)
 
 ### Headless UI verification
 

@@ -1,0 +1,25 @@
+---
+import { KEYS } from "../lib/palette";
+import { OMARCHY, REPO } from "../lib/site";
+---
+
+<footer>
+  <div class="fband" aria-hidden="true">{KEYS.map((key) => <i style={`--c: var(--c-${key})`}></i>)}</div>
+  <div class="foot">
+    <span>Aether · MIT License</span>
+    <nav aria-label="Footer"><a class="link" href={REPO}>GitHub</a><a class="link" href={OMARCHY}>Omarchy</a></nav>
+  </div>
+</footer>
+
+<style>
+  .fband { display: flex; height: 56px; }
+  .fband i { flex: 1; background: var(--c); }
+  .foot { display: flex; align-items: center; justify-content: space-between; gap: 16px; min-height: 88px; padding: 0 var(--gutter); color: var(--text-3); font-size: 15px; }
+  nav { display: flex; gap: 4px; }
+  .link { text-decoration: none; display: inline-flex; align-items: center; min-height: 44px; padding: 0 10px; }
+  .link:hover { color: var(--text); }
+
+  @media (max-width: 640px) {
+    .foot { flex-direction: column; justify-content: center; gap: 4px; padding-block: 20px; }
+  }
+</style>

@@ -1,0 +1,193 @@
+---
+import { getCollection } from "astro:content";
+import type { ImageMetadata } from "astro";
+import Caption from "./Caption.astro";
+import { planTour, type Scene } from "../lib/tour";
+import heavyCream from "../assets/shots/heavy-cream.webp";
+import infraredSnooze from "../assets/shots/infrared-snooze.webp";
+import wallpaperTray from "../assets/shots/wallpaper-tray.webp";
+import appOverrides from "../assets/shots/app-overrides.webp";
+import auditPopover from "../assets/shots/audit-popover.webp";
+
+// Served as-is: the screenshots are already tuned WebP at the camera's native 2880×1800.
+const SCENES: Record<Scene, ImageMetadata> = { wallpaper: wallpaperTray, apps: appOverrides, audit: auditPopover };
+
+const entries = (await getCollection("tour")).sort((a, b) => a.id.localeCompare(b.id));
+const plan = planTour(entries.map((e) => e.data));
+const shots = plan.shots.map((shot, i) => ({ ...shot, entry: entries[i] }));
+const stops = plan.stops.length;
+---
+
+<div class="tour-intro">
+  <div>
+    <div class="kicker">The studio</div>
+    <h2>One window.<br />Every color in the theme.</h2>
+  </div>
+  <div>
+    <p>The real editor, one part at a time.</p>
+    <div class="scroll-hint">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 5v14M6 13l6 6 6-6"></path></svg>
+      {stops} stops
+    </div>
+  </div>
+</div>
+
+<section class="tour" id="tour" aria-label="Editor tour" data-plan={JSON.stringify(plan)}>
+  <div class="stage" id="stage">
+    <div class="cam" id="cam">
+      <img class="only-light" src={heavyCream.src} width="2880" height="1800" alt="The Aether editor with Heavy Cream open" decoding="async" />
+      <img class="only-dark" src={infraredSnooze.src} width="2880" height="1800" alt="The Aether editor with Infrared Snooze open" decoding="async" />
+      {Object.entries(SCENES).map(([scene, img]) => (
+        <img class="ov" data-scene={scene} src={img.src} width="2880" height="1800" alt="" decoding="async" loading="lazy" />
+      ))}
+    </div>
+    <div class="veil" id="veil" aria-hidden="true"></div>
+    <div class="spot" id="spot" aria-hidden="true"><i class="t"></i><i class="b"></i><i class="l"></i><i class="r"></i></div>
+    {/* Lifted cards: each stop's region, cropped from the same screenshot, raised off the board. */}
+    <div class="lifts" id="lifts" aria-hidden="true">
+      {plan.cards.map((card) => (
+        <div class="lc">
+          <div class="cast"></div>
+          {card.map((si, face) => {
+            const scene = plan.shots[si].scene;
+            return (
+              <div class:list={["face", { back: face === 1 }]}>
+                {scene ? (
+                  <img src={SCENES[scene].src} alt="" decoding="async" loading="lazy" />
+                ) : (
+                  <>
+                    <img class="only-light" src={heavyCream.src} alt="" decoding="async" loading="lazy" />
+                    <img class="only-dark" src={infraredSnooze.src} alt="" decoding="async" loading="lazy" />
+                  </>
+                )}
+              </div>
+            );
+          })}
+        </div>
+      ))}
+    </div>
+    <div id="caps">
+      {shots.map((s) => <Caption entry={s.entry} stop={s.stop} stops={stops} tag={s.tag} />)}
+    </div>
+    <div class="hud" id="hud" aria-hidden="true">
+      <span class="hud-label" id="hud-label"></span>
+      <span class="hud-segs" id="hud-segs">{plan.stops.map(() => <span></span>)}</span>
+    </div>
+  </div>
+</section>
+
+{/* Static crops of the same shots: shown with reduced motion or without JS. */}
+<div class="crops" id="crops">
+  {shots.map((s) => {
+    const [x, y, w, h] = [s.region[0] - 8, s.region[1] - 8, s.region[2] + 16, s.region[3] + 16];
+    return (
+      <div class="crop-item">
+        <div class="crop" style={`--x:${x};--y:${y};--w:${w};--h:${h}`}>
+          {s.scene ? (
+            <img src={SCENES[s.scene].src} alt="" loading="lazy" />
+          ) : (
+            <>
+              <img class="only-light" src={heavyCream.src} alt="" loading="lazy" />
+              <img class="only-dark" src={infraredSnooze.src} alt="" loading="lazy" />
+            </>
+          )}
+        </div>
+        <Caption entry={s.entry} stop={s.stop} stops={stops} tag={s.tag} inline />
+      </div>
+    );
+  })}
+</div>
+
+<script>
+  import "../scripts/tour";
+</script>
+
+<style>
+  /* ── Intro ── */
+  .tour-intro { padding: clamp(96px, 14vh, 160px) var(--gutter) clamp(32px, 5vh, 56px); max-width: 1240px; margin: 0 auto; display: grid; grid-template-columns: 1fr auto; gap: 24px 48px; align-items: end; }
+  .tour-intro h2 { color: var(--text); font-size: clamp(36px, 5.4vw, 76px); line-height: .98; letter-spacing: -0.045em; }
+  .tour-intro p { color: var(--text-3); max-width: 360px; font-size: 16px; }
+  .scroll-hint { display: inline-flex; align-items: center; gap: 8px; margin-top: 14px; font: 400 12.5px/1 var(--mono); color: var(--text-3); }
+  .scroll-hint svg { width: 14px; height: 14px; animation: nudge 1.8s var(--ease) infinite; }
+  @keyframes nudge { 50% { transform: translateY(3px); } }
+
+  /* ── Stage: a sticky viewport the camera moves across ── */
+  .tour { position: relative; }
+  .stage { position: sticky; top: 0; height: 100vh; height: 100svh; overflow: hidden; }
+  /* Camera units are screenshot pixels; the script scales and translates the whole board. */
+  .cam {
+    position: absolute; left: 0; top: 0; width: 2880px; height: 1800px;
+    transform-origin: 0 0; will-change: transform; border-radius: 36px;
+    box-shadow: var(--frame-shadow);
+  }
+  .cam img {
+    position: absolute; inset: 0; width: 2880px; height: 1800px; max-width: none;
+    border-radius: 36px; outline: 2px solid var(--line); outline-offset: -2px;
+  }
+  .cam .ov { opacity: 0; will-change: opacity; }
+
+  .spot, .veil { position: absolute; inset: 0; pointer-events: none; opacity: 0; will-change: opacity; }
+  .veil { background: var(--dim); }
+  .spot i { position: absolute; background: var(--dim); will-change: transform; }
+  .spot .t, .spot .b { left: -50vw; width: 200vw; height: 200vh; top: 0; }
+  .spot .l, .spot .r { top: -50vh; height: 200vh; width: 200vw; left: 0; }
+  .spot .t { -webkit-mask: linear-gradient(to top, transparent, #000 64px); mask: linear-gradient(to top, transparent, #000 64px); }
+  .spot .b { -webkit-mask: linear-gradient(to bottom, transparent, #000 64px); mask: linear-gradient(to bottom, transparent, #000 64px); }
+  .spot .l { -webkit-mask: linear-gradient(to left, transparent, #000 64px); mask: linear-gradient(to left, transparent, #000 64px); }
+  .spot .r { -webkit-mask: linear-gradient(to right, transparent, #000 64px); mask: linear-gradient(to right, transparent, #000 64px); }
+
+  /* Lifted cards, sized in screenshot px and scaled with the camera; --u is screenshot px per screen px at the hold. */
+  .lifts { position: absolute; inset: 0; pointer-events: none; }
+  .lc { position: absolute; left: 0; top: 0; transform-origin: 0 0; transform-style: preserve-3d; visibility: hidden; --u: 1; --lo: 0; }
+  .cast {
+    position: absolute; inset: 0; border-radius: calc(var(--u) * 12px); opacity: 0;
+    box-shadow: 0 calc(var(--u) * 2px) calc(var(--u) * 6px) var(--lift-shadow-1), 0 calc(var(--u) * 30px) calc(var(--u) * 70px) calc(var(--u) * -16px) var(--lift-shadow);
+  }
+  .face {
+    position: absolute; inset: 0; overflow: hidden; border-radius: calc(var(--u) * 12px);
+    backface-visibility: hidden; -webkit-backface-visibility: hidden;
+  }
+  .face.back { transform: rotateY(180deg); }
+  .face img { position: absolute; left: 0; top: 0; width: 2880px; height: 1800px; max-width: none; transform-origin: 0 0; }
+  .face::after { content: ""; position: absolute; inset: 0; border-radius: inherit; box-shadow: inset 0 0 0 calc(var(--u) * 1px) var(--lift-ring); opacity: var(--lo); }
+
+  /* ── HUD ── */
+  .hud {
+    position: absolute; left: 50%; bottom: clamp(14px, 3vh, 28px); transform: translateX(-50%);
+    display: flex; align-items: center; gap: 14px; padding: 8px 14px 8px 16px; border-radius: 999px;
+    background: color-mix(in oklab, var(--surface) 88%, transparent); border: 1px solid var(--line);
+    backdrop-filter: blur(14px); -webkit-backdrop-filter: blur(14px); box-shadow: var(--shadow);
+    font: 500 12px/1 var(--mono); color: var(--text-3); opacity: 0; will-change: opacity; white-space: nowrap;
+  }
+  .hud-label { min-width: 15ch; color: var(--text); }
+  .hud-label :global(b) { color: var(--accent); font-weight: 500; margin-right: 8px; }
+  .hud-segs { display: flex; gap: 4px; }
+  .hud-segs span { position: relative; width: 22px; height: 4px; border-radius: 4px; background: var(--line); overflow: hidden; }
+  .hud-segs span::after { content: ""; position: absolute; inset: 0; background: var(--accent); transform-origin: 0 50%; transform: scaleX(var(--p, 0)); }
+
+  /* ── Static crops ── */
+  .crops { display: none; max-width: 1240px; margin: 0 auto; padding: 0 var(--gutter); }
+  .crop-item { display: grid; grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr); gap: clamp(24px, 4vw, 64px); align-items: center; padding: 40px 0; border-top: 1px solid var(--line); }
+  .crop {
+    position: relative; overflow: hidden; border-radius: 14px; border: 1px solid var(--line); box-shadow: var(--shadow);
+    aspect-ratio: var(--w) / var(--h); width: min(100%, calc(var(--w) * 1.5px), calc(600px * var(--w) / var(--h))); justify-self: center; background: var(--bg-2);
+  }
+  .crop img { position: absolute; max-width: none; height: auto; width: calc(1440 / var(--w) * 100%); left: calc(var(--x) / var(--w) * -100%); top: calc(var(--y) / var(--h) * -100%); }
+
+  :global(html:not(.js)) .tour, :global(html:not(.js)) .scroll-hint { display: none; }
+  :global(html:not(.js)) .crops { display: block; }
+  @media (prefers-reduced-motion: reduce) {
+    .tour, .scroll-hint { display: none; }
+    .crops { display: block; }
+  }
+
+  @media (max-width: 900px) {
+    .tour-intro { grid-template-columns: 1fr; }
+    .crop-item { grid-template-columns: minmax(0, 1fr); }
+  }
+  @media (max-width: 640px) {
+    .hud { gap: 10px; padding: 7px 12px; }
+    .hud-label { min-width: 0; }
+    .hud-segs span { width: 12px; }
+  }
+</style>
